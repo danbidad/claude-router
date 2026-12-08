@@ -3,6 +3,7 @@ import codexLogoUrl from "@/assets/agent-logos/codex.png";
 import grokLogoUrl from "@/assets/agent-logos/grok.ico";
 import openCodeLogoUrl from "@/assets/agent-logos/opencode.ico";
 import zcodeLogoUrl from "@/assets/agent-logos/zcode.png";
+import geminiProviderIconUrl from "@/assets/provider-icons/gemini.svg";
 import moonshotProviderIconUrl from "@/assets/provider-icons/moonshot.ico";
 import {
   ROUTER_SCRIPT_API_VERSION,
@@ -63,6 +64,7 @@ import { isGatewayProviderEnabled } from "@ccr/core/contracts/app";
 import type { AddProviderDraft, AddRoutingRuleDraft, ModelCatalogItem, ProviderCredentialDraft, ProviderProbeCandidate, ProviderProbeCandidateResult, ProviderUsageFieldTarget, RoutingRewriteDraftRow, RoutingRuleRow, ViewId } from "./types";
 
 export const localAgentProviderIconUrls: Record<LocalAgentProviderKind, string> = {
+  antigravity: geminiProviderIconUrl,
   "claude-code": claudeCodeLogoUrl,
   codex: codexLogoUrl,
   grok: grokLogoUrl,

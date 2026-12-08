@@ -1,5 +1,11 @@
 import { localCodexOauthConfig } from "@ccr/core/agents/local-providers/codex-scopes";
 import { createHash, randomUUID } from "node:crypto";
+import { listAgyModels } from "@ccr/core/compat-relay/agy-model-specs";
+import { compatRelayEndpointProvider, compatRelayPath, compatRelayPluginProvider } from "@ccr/core/compat-relay/provider-config";
+import { createCompatRelayService } from "@ccr/core/compat-relay/relay-service";
+import { createResponseMetadata, parseSseEvents } from "@ccr/core/compat-relay/relay-response-observer";
+import type { CompatProvider } from "@ccr/core/compat-relay/types";
+import { codexCompatProviderPreset } from "@ccr/core/providers/presets/codex/index";
 import type {
   GatewayProviderConnectivityCheckReport,
   GatewayProviderConnectivityCheckRequest,
@@ -116,7 +122,13 @@ type CodexProbeOauthRefreshResult = {
   refreshToken?: string;
 };
 
-export async function probeGatewayProvider(request: GatewayProviderProbeRequest): Promise<GatewayProviderProbeResult> {
+export function probeGatewayProvider(request: GatewayProviderProbeRequest): Promise<GatewayProviderProbeResult> {
+  return probeGatewayProviderWithBinding(request);
+}
+
+async function probeGatewayProviderWithBinding(request: GatewayProviderProbeRequest, name?: string): Promise<GatewayProviderProbeResult> {
+  const compatProvider = compatProbeProvider(request, name);
+  if (compatProvider) return probeCompatProvider(request, compatProvider);
   pruneProbeCache();
   const cacheKey = providerProbeCacheKey(request);
   const cached = probeCache.get(cacheKey);
@@ -167,7 +179,7 @@ export async function probeGatewayProviderCandidates(
     }
 
     try {
-      const probe = await probeGatewayProvider({
+      const probe = await probeGatewayProviderWithBinding({
         apiKey: request.apiKey,
         baseUrl: candidate.baseUrl,
         forceRefresh: request.forceRefresh,
@@ -175,7 +187,7 @@ export async function probeGatewayProviderCandidates(
         models: mode === "connectivity" ? request.models ?? [] : [],
         providerPlugins: request.providerPlugins,
         protocols
-      });
+      }, providerProbeCandidateName(candidate));
       results.push({ candidate, probe });
     } catch {
       // Keep probing later candidates; the UI still receives the best usable result.
@@ -183,6 +195,75 @@ export async function probeGatewayProviderCandidates(
   }
 
   return mergeProviderProbeCandidateResults(results);
+}
+
+function compatProbeProvider(request: GatewayProviderProbeRequest, name?: string): CompatProvider | undefined {
+  const accepts = (provider: CompatProvider) =>
+    !request.protocols?.length || request.protocols.includes(provider === "agy" ? "gemini_generate_content" : "openai_responses");
+  const endpointProvider = compatRelayEndpointProvider(request.baseUrl, request.apiKey);
+  if (endpointProvider && accepts(endpointProvider)) return endpointProvider;
+  for (const plugin of request.providerPlugins ?? []) {
+    const provider = compatRelayPluginProvider(plugin);
+    if (!provider || !accepts(provider) || !isRecord(plugin)) continue;
+    const binding = readString(plugin.providerName);
+    if (name && binding && !binding.startsWith("__CCR_") && binding.toLowerCase() !== name.toLowerCase()) continue;
+    // Explicit custom Codex OAuth endpoints retain their configured token exchange.
+    if (provider === "codex" && isRecord(plugin.codexOauth) && !isRecord(plugin.compatRelay) && !isCodexProbeEndpoint(request.baseUrl)) continue;
+    return provider;
+  }
+  return undefined;
+}
+
+async function probeCompatProvider(request: GatewayProviderProbeRequest, provider: CompatProvider): Promise<GatewayProviderProbeResult> {
+  const protocol = provider === "agy" ? "gemini_generate_content" : "openai_responses";
+  const baseUrl = parseProviderUrl(request.baseUrl).normalizedInputBaseUrl;
+  const catalog = provider === "agy" ? listAgyModels() : codexCompatProviderPreset.defaultModels ?? [];
+  const model = pickProbeModel(request.models?.length ? request.models : catalog, protocol);
+  const path = provider === "agy"
+    ? `/v1beta/models/${encodeURIComponent(stripGeminiModelPrefix(model ?? "model"))}:generateContent`
+    : "/responses";
+  const endpoint = baseUrl + path;
+  let result: GatewayProviderProbeProtocolResult = {
+    baseUrl, endpoint, protocol, supported: false, message: "Model required before connection verification."
+  };
+  if (model) {
+    const relay = createCompatRelayService({ routingStorePath: ":memory:" });
+    try {
+      const init = requestForProtocol(protocol, model, undefined);
+      if (provider === "codex") init.body = JSON.stringify({ ...requestBodyJsonObject(init.body), stream: true });
+      const localRequest = new Request(`http://ccr.local${compatRelayPath}/${provider}${path}`, {
+        ...init,
+        signal: AbortSignal.timeout(probeTimeoutMs)
+      });
+      const response = await (provider === "agy" ? relay.handleAgyRequest(localRequest) : relay.handleCodexRequest(localRequest));
+      const text = await response.text();
+      let supported = response.ok;
+      let message = response.ok ? "Connection verified" : readResponseMessage({ status: response.status, payload: parseJson(text), text });
+      if (supported && response.headers.get("content-type")?.includes("text/event-stream")) {
+        const metadata = createResponseMetadata();
+        parseSseEvents(`${text}\n\n`, metadata);
+        supported = metadata.completionObserved === true && !metadata.errorType;
+        if (!supported) message = metadata.errorMessage || "Response stream ended without a successful completion.";
+      }
+      result = {
+        ...result,
+        message,
+        status: response.status,
+        supported
+      };
+    } catch (error) {
+      result = { ...result, message: formatError(error) };
+    } finally {
+      await relay.close();
+    }
+  }
+  return {
+    capabilities: capabilitiesFromProtocolResults([result]),
+    detectedProtocol: result.supported ? protocol : undefined,
+    models: request.mode === "models" && !request.skipModelDiscovery && result.supported ? catalog : [],
+    normalizedBaseUrl: baseUrl,
+    protocols: [result]
+  };
 }
 
 export async function checkGatewayProviderConnectivity(

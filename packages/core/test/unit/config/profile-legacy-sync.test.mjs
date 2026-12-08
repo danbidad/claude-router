@@ -16,12 +16,23 @@ test("saving profiles synchronizes legacy profile enabled flags", async () => {
   const { loadAppConfig, saveAppConfig } = await import("@ccr/core/config/config.ts");
 
   const config = createDefaultAppConfig();
+  assert.equal(config.profile.codex.enabled, false);
+  assert.equal(config.profile.codex.showAllSessions, false);
+  assert.equal(config.profile.codex.managedCompact, false);
+  const defaultCodexProfile = config.profile.profiles.find((profile) => profile.agent === "codex");
+  assert.equal(defaultCodexProfile?.id, "default-codex");
+  assert.equal(defaultCodexProfile?.enabled, false);
   config.profile.profiles = config.profile.profiles.filter((profile) => profile.agent !== "claude-code");
+  const codexProfile = config.profile.profiles.find((profile) => profile.agent === "codex");
+  assert.ok(codexProfile);
+  codexProfile.enabled = true;
+  assert.equal(config.profile.codex.enabled, false);
 
   const savedWithoutClaude = await saveAppConfig(config);
   assert.equal(savedWithoutClaude.profile.enabled, true);
   assert.equal(savedWithoutClaude.profile.claudeCode.enabled, false);
   assert.equal(savedWithoutClaude.profile.codex.enabled, true);
+  assert.equal(savedWithoutClaude.profile.profiles.find((profile) => profile.agent === "codex")?.enabled, true);
 
   const rawWithoutClaude = await loadPersistedAppConfig();
   assert.equal(rawWithoutClaude.profile.claudeCode.enabled, false);

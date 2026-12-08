@@ -13,6 +13,7 @@ import {
   type KeyValueDraftRow,
   VirtualModelProfileConfig, virtualModelToolSummary, X
 } from "../shared/index";
+import { InlineErrorNotice } from "./inline-error-notice";
 import { PopoverPortal } from "@/components/ui/popover";
 import { createGrokMediaModelOptions } from "@ccr/core/media/models";
 import { ROUTER_FALLBACK_MAX_RETRY_COUNT } from "@ccr/core/contracts/app";
@@ -518,7 +519,7 @@ export function VirtualModelDialog({
             </div>
 
             {error ? (
-              <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">{t(error)}</div>
+              <InlineErrorNotice message={t(error)} />
             ) : null}
           </div>
         </DialogBody>
@@ -783,7 +784,7 @@ function CustomMcpToolDialog({
               </Field>
             </div>
             {error ? (
-              <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">{t(error)}</div>
+              <InlineErrorNotice message={t(error)} />
             ) : null}
           </div>
         </DialogBody>
@@ -1376,7 +1377,7 @@ export function InstallExtensionDialog({
             </div>
 
             {error ? (
-              <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">{error}</div>
+              <InlineErrorNotice message={error} />
             ) : null}
           </div>
         </DialogBody>

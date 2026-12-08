@@ -525,6 +525,7 @@ test("connectivity probe refreshes Codex OAuth plugin auth", async (t) => {
 });
 
 test("connectivity probe applies Codex request defaults for OAuth plugins", async (t) => {
+  const home = useTemporaryCodexHome(t, "ccr-codex-probe-request-defaults-");
   const previousFetch = globalThis.fetch;
   const accessToken = jwt({
     "https://api.openai.com/auth": {
@@ -534,6 +535,10 @@ test("connectivity probe applies Codex request defaults for OAuth plugins", asyn
     scope: "api.connectors.read api.connectors.invoke"
   });
   let requestBody;
+  fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".codex", "auth.json"), JSON.stringify({
+    tokens: { access_token: accessToken, account_id: "acct-codex-defaults" }
+  }));
 
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -748,7 +753,7 @@ test("connectivity probe shares concurrent Codex OAuth refreshes", async (t) => 
   assert.equal(report.failed.length, 0);
 });
 
-test("connectivity probe recovers Codex OAuth auth when saved plugin is missing", async (t) => {
+test("connectivity probe loads registered Codex credentials when a saved plugin is missing", async (t) => {
   useTemporaryCodexHome(t, "ccr-codex-probe-live-auth-");
   const previousFetch = globalThis.fetch;
   const accessToken = jwt({
@@ -760,11 +765,16 @@ test("connectivity probe recovers Codex OAuth auth when saved plugin is missing"
   });
   const calls = [];
 
-  fs.mkdirSync(path.join(process.env.CCR_INTERNAL_HOME_DIR, ".codex"), { recursive: true });
-  fs.writeFileSync(path.join(process.env.CCR_INTERNAL_HOME_DIR, ".codex", "auth.json"), JSON.stringify({
-    tokens: {
-      refresh_token: "refresh-live"
-    }
+  const home = process.env.CCR_INTERNAL_HOME_DIR;
+  const accountHome = path.join(home, "registered-codex");
+  const accountsFile = path.join(home, "accounts.json");
+  fs.mkdirSync(accountHome, { recursive: true });
+  fs.writeFileSync(accountsFile, JSON.stringify({
+    version: 1,
+    accounts: [{ provider: "codex", name: "probe", home: accountHome }]
+  }));
+  fs.writeFileSync(path.join(accountHome, "auth.json"), JSON.stringify({
+    tokens: { access_token: accessToken, account_id: "acct-live-probe" }
   }));
 
   globalThis.fetch = async (input, init) => {
@@ -778,23 +788,15 @@ test("connectivity probe recovers Codex OAuth auth when saved plugin is missing"
       url: url.toString()
     });
 
-    if (url.toString() === "https://auth.openai.com/oauth/token") {
-      return new Response(JSON.stringify({
-        access_token: accessToken
-      }), {
-        headers: { "content-type": "application/json" },
-        status: 200
-      });
-    }
-
     if (url.toString() === "https://chatgpt.com/backend-api/codex/responses") {
       const ok =
         headers.get("authorization") === `Bearer ${accessToken}` &&
         headers.get("chatgpt-account-id") === "acct-live-probe";
-      return new Response(JSON.stringify(ok ? { id: "ok" } : { error: { message: "Unauthorized" } }), {
-        headers: { "content-type": "application/json" },
-        status: ok ? 200 : 401
-      });
+      return ok
+        ? new Response('data: {"type":"response.completed","response":{"id":"ok"}}\n\n', {
+            headers: { "content-type": "text/event-stream" }
+          })
+        : Response.json({ error: { message: "Unauthorized" } }, { status: 401 });
     }
 
     return new Response(JSON.stringify({ error: { message: "Unexpected request" } }), {
@@ -822,11 +824,11 @@ test("connectivity probe recovers Codex OAuth auth when saved plugin is missing"
 
   assert.equal(report.passed.length, 1);
   assert.equal(report.failed.length, 0);
-  assert.deepEqual(calls.map((call) => call.pathname), ["/oauth/token", "/backend-api/codex/responses"]);
-  assert.equal(calls[0]?.body?.refresh_token, "refresh-live");
-  assert.equal(calls[1]?.authorization, `Bearer ${accessToken}`);
-  assert.equal(calls[1]?.chatgptAccountId, "acct-live-probe");
-  assert.equal(calls[1]?.body?.max_output_tokens, undefined);
+  assert.deepEqual(calls.map((call) => call.pathname), ["/backend-api/codex/responses"]);
+  assert.equal(calls[0]?.authorization, `Bearer ${accessToken}`);
+  assert.equal(calls[0]?.chatgptAccountId, "acct-live-probe");
+  assert.equal(calls[0]?.body?.max_output_tokens, undefined);
+  assert.equal(calls[0]?.body?.stream, true);
 });
 
 test("New API response headers enable key quota account connector", () => {
@@ -1036,13 +1038,21 @@ function base64url(value) {
 function useTemporaryCodexHome(t, prefix) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const previousHome = process.env.CCR_INTERNAL_HOME_DIR;
+  const previousCodexHome = process.env.CODEX_HOME;
+  const previousAccountsFile = process.env.AI_ACCOUNTS_FILE;
   process.env.CCR_INTERNAL_HOME_DIR = home;
+  process.env.CODEX_HOME = path.join(home, ".codex");
+  process.env.AI_ACCOUNTS_FILE = path.join(home, "accounts.json");
   t.after(() => {
     if (previousHome === undefined) {
       delete process.env.CCR_INTERNAL_HOME_DIR;
     } else {
       process.env.CCR_INTERNAL_HOME_DIR = previousHome;
     }
+    if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previousCodexHome;
+    if (previousAccountsFile === undefined) delete process.env.AI_ACCOUNTS_FILE;
+    else process.env.AI_ACCOUNTS_FILE = previousAccountsFile;
   });
   return home;
 }

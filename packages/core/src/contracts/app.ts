@@ -1,3 +1,5 @@
+import type { CompatAccountSnapshot, CompatProvider } from "@ccr/core/compat-relay/types";
+
 export type AppInfo = {
   chatgptAppPath?: string;
   configDbFile: string;
@@ -460,7 +462,17 @@ export type ProviderManifestFetchResult = {
   url: string;
 };
 
-export type LocalAgentProviderKind = "claude-code" | "codex" | "grok" | "kimi" | "opencode" | "zcode";
+export type LocalAgentProviderKind = "antigravity" | "claude-code" | "codex" | "grok" | "kimi" | "opencode" | "zcode";
+
+export type CompatAccountAdminOverview = {
+  accountsFile: string;
+  exists: boolean;
+  accounts: CompatAccountSnapshot[];
+};
+
+export type CompatAccountQuotaProbeRequest = { provider: CompatProvider; name: string };
+export type CompatAccountUpsertRequest = CompatAccountQuotaProbeRequest & { home: string; enabled?: boolean };
+export type CompatAccountToggleRequest = CompatAccountQuotaProbeRequest & { enabled: boolean };
 
 export type LocalAgentProviderStatus = "available" | "locked" | "missing";
 

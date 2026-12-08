@@ -31,6 +31,7 @@ import {
 import { detectProviderIcon } from "@ccr/core/providers/icons";
 import { fetchProviderManifest } from "@ccr/core/providers/manifest-service";
 import { getLocalAgentProviderCandidates, importLocalAgentProvider, probeLocalAgentProvider } from "@ccr/core/agents/local-providers/service";
+import { getCompatAccounts, probeCompatAccountQuota, setCompatAccountEnabled, upsertCompatAccount } from "@ccr/core/compat-relay/account-management";
 import { getProviderCatalogModels } from "@ccr/core/providers/model-catalog";
 import { getOpenRouterProviderCatalog } from "@ccr/core/providers/openrouter-provider-catalog";
 import { getProviderPresets } from "@ccr/core/providers/presets/index";
@@ -61,6 +62,9 @@ import type {
   BotGatewayQrLoginStartRequest,
   BotGatewayQrLoginWaitRequest,
   BotGatewayQrWindowOpenRequest,
+  CompatAccountQuotaProbeRequest,
+  CompatAccountToggleRequest,
+  CompatAccountUpsertRequest,
   GatewayPluginAppConfig,
   GatewayPluginPermission,
   GatewayPluginSurface,
@@ -284,6 +288,10 @@ const unsupportedUpdateStatus: AppUpdateStatus = {
 };
 
 const rpcHandlers: Record<string, RpcHandler> = {
+  getCompatAccounts: () => getCompatAccounts(),
+  upsertCompatAccount: (request) => upsertCompatAccount(request as CompatAccountUpsertRequest),
+  setCompatAccountEnabled: (request) => setCompatAccountEnabled(request as CompatAccountToggleRequest),
+  probeCompatAccountQuota: (request) => probeCompatAccountQuota(request as CompatAccountQuotaProbeRequest),
   applyClaudeAppGateway: async (config?: unknown) => {
     const previousConfig = await loadAppConfig();
     const baseConfig = config ? await saveAppConfig(config as AppConfig) : previousConfig;

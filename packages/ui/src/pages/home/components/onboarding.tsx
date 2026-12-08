@@ -8,6 +8,7 @@ import {
 } from "../shared/index";
 import { AddProviderForm, ProviderConnectivityCheckDialog, providerSetupStepIds, type ProviderSetupStepId } from "./providers";
 import { AddProfileForm } from "./profiles";
+import { GatewayStartupErrorBanner } from "./gateway-startup-error-banner";
 
 type OnboardingMascotTone = "cyan" | "orange" | "violet";
 
@@ -44,6 +45,7 @@ export function OnboardingView({
   canSubmitProvider,
   config,
   endpoint,
+  gatewayStartupError,
   gatewayStatus,
   onCheckProvider,
   onChangeProfile,
@@ -68,6 +70,7 @@ export function OnboardingView({
   canSubmitProvider: boolean;
   config: AppConfig;
   endpoint: string;
+  gatewayStartupError?: string;
   gatewayStatus: GatewayStatus;
   onCheckProvider: (models?: string[]) => Promise<ProviderConnectivityCheckReport>;
   onChangeProfile: (patch: Partial<AddProfileDraft>) => void;
@@ -226,6 +229,11 @@ export function OnboardingView({
             transition={shouldReduceMotion ? reducedMotionTransition : { duration: 0.28, ease: motionEase }}
           >
             <OnboardingProgress activeStep={activeStep} providerSetupStep={providerSetupStep} />
+            {gatewayStartupError?.trim() ? (
+              <div className="shrink-0 px-4 pt-3 sm:px-5">
+                <GatewayStartupErrorBanner className="mx-auto w-full max-w-[780px]" message={gatewayStartupError} />
+              </div>
+            ) : null}
             <div className="flex min-h-0 min-w-0 flex-1 flex-col p-4 sm:p-5">
               <div className="flex h-8 shrink-0 items-center">
                 {previousStep || previousProviderSetupStep ? (

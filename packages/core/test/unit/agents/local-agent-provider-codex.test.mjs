@@ -1,14 +1,48 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import {
   attachCodexRateLimitResetCreditDetails,
+  codexCandidate,
   codexDefaultBaseUrl,
   codexModelCatalogFromPayloadForTest,
   codexProviderAccountConfig,
   codexRateLimitResetCreditDetails,
-  normalizeCodexProviderAccountConfig
+  importCodexProvider,
+  normalizeCodexProviderAccountConfig,
+  readCodexLocalModelCatalog
 } from "@ccr/core/agents/local-providers/codex.ts";
 import { localAgentProviderApiKey } from "@ccr/core/agents/local-providers/shared.ts";
+
+function withCodexEnvironment(t) {
+  const root = mkdtempSync(path.join(os.tmpdir(), "ccr-local-codex-catalog-"));
+  const names = ["AI_ACCOUNTS_FILE", "CCR_INTERNAL_HOME_DIR", "CODEX_HOME", "HOME", "USERPROFILE"];
+  const previous = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  process.env.AI_ACCOUNTS_FILE = path.join(root, "accounts.json");
+  process.env.CCR_INTERNAL_HOME_DIR = root;
+  process.env.CODEX_HOME = path.join(root, "codex-home");
+  delete process.env.HOME;
+  delete process.env.USERPROFILE;
+  t.after(() => {
+    for (const name of names) {
+      if (previous[name] === undefined) delete process.env[name];
+      else process.env[name] = previous[name];
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+  return root;
+}
+
+function writeCodexRegistry(file, accounts) {
+  writeFileSync(file, JSON.stringify({ version: 1, accounts }, null, 2));
+}
+
+function writeCodexCache(file, models) {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ models }, null, 2));
+}
 
 test("Codex provider account config includes manual reset meter", () => {
   const config = codexProviderAccountConfig();
@@ -365,4 +399,93 @@ test("Codex model catalog parser ignores invalid context metadata", () => {
   });
 
   assert.equal(catalog.modelMetadata?.["invalid-context-model"], undefined);
+});
+
+test("Codex catalog uses a valid local cache before registered-account caches", (t) => {
+  // Contract: the default ~/.codex/models_cache.json is the first valid catalog source, and a valid cached list stays exact so auto-refresh does not add models the CLI cache did not report.
+  const root = withCodexEnvironment(t);
+  const localModels = [{ display_name: "Local cached model", slug: "local-cached-model" }];
+  const accountHome = path.join(root, "registered-account");
+  writeCodexCache(path.join(root, ".codex", "models_cache.json"), localModels);
+  writeCodexCache(path.join(accountHome, "models_cache.json"), [{ slug: "registered-model" }]);
+  writeCodexRegistry(process.env.AI_ACCOUNTS_FILE, [
+    { enabled: true, home: accountHome, name: "registered", provider: "codex" }
+  ]);
+
+  const catalog = readCodexLocalModelCatalog();
+  assert.deepEqual(catalog.models, ["local-cached-model"]);
+  assert.deepEqual(catalog.modelDisplayNames, { "local-cached-model": "Local cached model" });
+});
+
+test("Codex catalog selects enabled account caches before other registered caches", (t) => {
+  // Contract: if the default cache has no model list, account caches are tried with enabled Codex accounts first, then the remaining accounts; the chosen valid list is returned as is.
+  const root = withCodexEnvironment(t);
+  const disabledHome = path.join(root, "disabled");
+  const enabledEmptyHome = path.join(root, "enabled-empty");
+  const enabledHome = path.join(root, "enabled-first-valid");
+  writeCodexCache(path.join(root, ".codex", "models_cache.json"), []);
+  writeCodexCache(path.join(disabledHome, "models_cache.json"), [{ slug: "disabled-model" }]);
+  writeCodexCache(path.join(enabledHome, "models_cache.json"), [{ slug: "enabled-model" }]);
+  writeCodexRegistry(process.env.AI_ACCOUNTS_FILE, [
+    { enabled: false, home: disabledHome, name: "disabled", provider: "codex" },
+    { enabled: true, home: enabledEmptyHome, name: "enabled-empty", provider: "codex" },
+    { enabled: true, home: enabledHome, name: "enabled-valid", provider: "codex" }
+  ]);
+
+  assert.deepEqual(readCodexLocalModelCatalog().models, ["enabled-model"]);
+});
+
+test("Codex catalog falls back to disabled account caches and then the default models", (t) => {
+  // Contract: an account cache outside the enabled set remains a fallback, while the published default catalog is used only when no local or registered cache contains a valid list.
+  const root = withCodexEnvironment(t);
+  const disabledHome = path.join(root, "disabled");
+  writeCodexCache(path.join(root, ".codex", "models_cache.json"), []);
+  writeCodexCache(path.join(disabledHome, "models_cache.json"), [{ slug: "disabled-model" }]);
+  writeCodexRegistry(process.env.AI_ACCOUNTS_FILE, [
+    { enabled: false, home: disabledHome, name: "disabled", provider: "codex" },
+    { enabled: true, home: path.join(root, "enabled-empty"), name: "enabled-empty", provider: "codex" }
+  ]);
+  assert.deepEqual(readCodexLocalModelCatalog().models, ["disabled-model"]);
+
+  writeCodexRegistry(process.env.AI_ACCOUNTS_FILE, []);
+  assert.deepEqual(readCodexLocalModelCatalog().models, ["gpt-5.4", "gpt-5.3-codex", "gpt-5.2-codex", "gpt-5.1-codex", "gpt-5-codex"]);
+});
+
+test("registered Codex imports probe with the first enabled account and retain only the compat relay plugin", async (t) => {
+  // Contract: when desktop Codex auth lacks an access token, model probing uses the first enabled registry account; an imported registered provider delegates OAuth to compat relay without static Codex OAuth plugins.
+  const root = withCodexEnvironment(t);
+  const disabledHome = path.join(root, "disabled");
+  const enabledHome = path.join(root, "enabled-first");
+  const laterHome = path.join(root, "enabled-later");
+  for (const [home, accessToken, accountId] of [
+    [disabledHome, "disabled-token", "disabled-account"],
+    [enabledHome, "enabled-token", "enabled-account"],
+    [laterHome, "later-token", "later-account"]
+  ]) {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(path.join(home, "auth.json"), JSON.stringify({ tokens: { access_token: accessToken, account_id: accountId } }));
+  }
+  writeCodexRegistry(process.env.AI_ACCOUNTS_FILE, [
+    { enabled: false, home: disabledHome, name: "disabled", provider: "codex" },
+    { enabled: true, home: enabledHome, name: "enabled-first", provider: "codex" },
+    { enabled: true, home: laterHome, name: "enabled-later", provider: "codex" }
+  ]);
+
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init) => {
+    calls.push({ headers: new Headers(init?.headers), url: String(input) });
+    return Response.json({ data: [{ display_name: "Probed model", slug: "probed-model" }] });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const imported = await importCodexProvider(codexCandidate(), []);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, `${codexDefaultBaseUrl}/models`);
+  assert.equal(calls[0].headers.get("authorization"), "Bearer enabled-token");
+  assert.equal(calls[0].headers.get("chatgpt-account-id"), "enabled-account");
+  assert.deepEqual(imported.candidate.models, ["probed-model"]);
+  assert.equal(imported.providerPlugins.length, 1);
+  assert.deepEqual(imported.providerPlugins[0].compatRelay, { provider: "codex" });
+  assert.equal("codexOauth" in imported.providerPlugins[0], false);
 });

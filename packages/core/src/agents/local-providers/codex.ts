@@ -1,4 +1,6 @@
 import os from "node:os";
+import { AccountRegistry } from "@ccr/core/compat-relay/account-registry";
+import { codexDefaultBaseUrl } from "@ccr/core/compat-relay/provider-endpoints";
 import path from "node:path";
 import type {
   LocalAgentProviderCandidate,
@@ -33,10 +35,10 @@ import {
   type OAuthTokenSet
 } from "@ccr/core/agents/local-providers/shared";
 
-export const codexDefaultBaseUrl = "https://chatgpt.com/backend-api/codex";
+export { codexDefaultBaseUrl };
 
 const codexAccountBaseUrl = "https://chatgpt.com/backend-api";
-const codexDefaultModels = ["gpt-5-codex"];
+const codexDefaultModels = ["gpt-5.4", "gpt-5.3-codex", "gpt-5.2-codex", "gpt-5.1-codex", "gpt-5-codex"];
 const codexProbeTimeoutMs = 8_000;
 
 export type LocalAgentModelCatalog = {
@@ -241,7 +243,8 @@ const codexAccountTokenUsageMapping: ProviderAccountMappingConfig = {
 export function codexCandidate(): LocalAgentProviderCandidate {
   const auth = readCodexAuth();
   const catalog = readCodexLocalModelCatalog();
-  if (auth?.refreshToken || auth?.accessToken) {
+  const accountsFile = registeredCodexAccountsFile();
+  if (accountsFile || auth?.refreshToken || auth?.accessToken) {
     return {
       detail: "ChatGPT login detected. Click Import to add it as a gateway provider.",
       id: "codex-api",
@@ -252,14 +255,44 @@ export function codexCandidate(): LocalAgentProviderCandidate {
       models: catalog.models,
       name: "Codex API",
       protocol: "openai_responses",
-      sourceFile: auth.sourceFile,
+      sourceFile: accountsFile ?? auth?.sourceFile,
       status: "available"
     };
   }
   return missingCandidate("codex", "codex-api", "Codex API", "openai_responses", catalog.models, catalog.modelDisplayNames);
 }
 
+function registeredCodexAccountsFile(): string | undefined {
+  const registry = new AccountRegistry();
+  try {
+    return registry.list("codex").length ? registry.accountsFile : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readRegisteredCodexAccounts() {
+  try {
+    return new AccountRegistry().list("codex");
+  } catch {
+    return [];
+  }
+}
+
 export async function importCodexProvider(candidate: LocalAgentProviderCandidate, providerNames: string[]): Promise<LocalAgentProviderImportResult> {
+  if (registeredCodexAccountsFile()) {
+    const probedCandidate = await codexCandidateWithProbedModels(candidate).catch(() => candidate);
+    return {
+      candidate: probedCandidate,
+      provider: providerPayload(probedCandidate, uniqueProviderName(providerNames, "Codex API"), codexDefaultBaseUrl),
+      providerPlugins: [{
+        enabled: true,
+        key: `ccr-local-agent-${providerNameSlugPlaceholder}-codex-oauth`,
+        providerName: providerNamePlaceholder,
+        compatRelay: { provider: "codex" }
+      }]
+    };
+  }
   const auth = readCodexAuth();
   if (!auth?.refreshToken && !auth?.accessToken) {
     throw new Error("Codex login token was not found.");
@@ -296,7 +329,10 @@ export async function probeCodexProvider(candidate: LocalAgentProviderCandidate)
 }
 
 export function readCodexAuth(): OAuthTokenSet | undefined {
-  const sourceFile = path.join(codexHomeDir(), ".codex", "auth.json");
+  return readCodexAuthFromFile(path.join(codexHomeDir(), ".codex", "auth.json"));
+}
+
+function readCodexAuthFromFile(sourceFile: string): OAuthTokenSet | undefined {
   const record = readJsonRecord(sourceFile);
   if (!record) {
     return undefined;
@@ -608,14 +644,16 @@ function codexBackendRequestTransform(): Record<string, unknown> {
 
 export function readCodexLocalModelCatalog(): LocalAgentModelCatalog {
   const modelsFile = path.join(codexHomeDir(), ".codex", "models_cache.json");
-  const record = readJsonRecord(modelsFile);
-  const catalog = codexModelCatalogFromPayload(record);
-  const uniqueModels = uniqueStrings([...catalog.models, ...codexDefaultModels]);
-  return {
-    modelDisplayNames: modelDisplayNamesForModels(catalog.modelDisplayNames, uniqueModels),
-    modelMetadata: modelMetadataForModels(catalog.modelMetadata, uniqueModels),
-    models: uniqueModels
-  };
+  let catalog = codexModelCatalogFromPayload(readJsonRecord(modelsFile));
+  if (catalog.models.length === 0) {
+    const accounts = readRegisteredCodexAccounts()
+      .sort((left, right) => Number(right.cliEnabled) - Number(left.cliEnabled));
+    for (const account of accounts) {
+      catalog = codexModelCatalogFromPayload(readJsonRecord(path.join(account.home, "models_cache.json")));
+      if (catalog.models.length > 0) break;
+    }
+  }
+  return catalog.models.length ? catalog : { ...catalog, models: [...codexDefaultModels] };
 }
 
 async function codexCandidateWithProbedModels(candidate: LocalAgentProviderCandidate): Promise<LocalAgentProviderCandidate> {
@@ -632,7 +670,11 @@ async function codexCandidateWithProbedModels(candidate: LocalAgentProviderCandi
 }
 
 async function fetchCodexModelCatalog(): Promise<LocalAgentModelCatalog> {
-  const auth = readCodexAuth();
+  let auth = readCodexAuth();
+  if (!auth?.accessToken) {
+    const account = readRegisteredCodexAccounts().find((item) => item.cliEnabled);
+    if (account) auth = readCodexAuthFromFile(path.join(account.home, "auth.json"));
+  }
   if (!auth?.accessToken) {
     throw new Error("Codex access token was not found.");
   }

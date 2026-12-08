@@ -2,7 +2,7 @@ import {
   Activity, AppConfig, AppCopy, AppInfo, AppLanguagePreference, Boxes, BotGatewayConfigDraft, botGatewayAuthSpecsForPlatform,
   botGatewayDefaultAuthType, botGatewayFieldsForAuth, botGatewayPickAuthFields, botGatewayPlatformLabel, botGatewayPlatformOptions,
   botGatewaySavedConfigFromDraft, BotGatewayQrLoginStartResult, BotGatewayQrLoginWaitResult, BotGatewayQrWindowOpenResult, BotGatewaySavedConfig, Button,
-  Checkbox, ChevronDown, CircleAlert, closestCenter, cn, compareProviderAccountSnapshots, CSS, Database, Dialog, DialogBody, DialogContent,
+  Checkbox, ChevronDown, closestCenter, cn, compareProviderAccountSnapshots, CSS, Database, Dialog, DialogBody, DialogContent,
   DialogFooter, DialogHeader, DialogTitle, endpointFromHostPort, Field, formatAppError, formatProviderAccountMeterValue, formatSystemOption, Gauge,
   Globe,
   createBotGatewayConfigDraft, createMcpServerDraft, createMcpServerDraftFromConfig, createMcpServerDraftFromUnknown, DndContext, DragEndEvent, GatewayMcpServerConfig, GatewayProviderConfig, Input, isBotGatewayConfigDraftSubmittable, KeyboardSensor, KeyRound, KeyValueRowsControl, languageDisplayName, Layers3, LoaderCircle,
@@ -13,6 +13,7 @@ import {
   appLogoUrl, trayMascotIconUrls, arrayMove, defaultTrayWidgetVariant, isTraySingletonWidgetType, normalizeTrayWidget, normalizeTrayWidgets, Switch, Textarea, Trash2, trayWidgetVariantOptions, useAppText, useEffect, useMemo, useRef, useSensor, useSensors, useSortable, useState, validateMcpServerDraft,
   providerAccountSnapshotKey, providerAccountSnapshotLabel, uniqueStrings, X
 } from "../shared/index";
+import { DestructiveConfirmNotice, InlineErrorNotice } from "./inline-error-notice";
 import { ModelSelector } from "./model-selector";
 
 const settingsPageContentWidthClassName = "mx-auto w-full max-w-[900px]";
@@ -927,7 +928,7 @@ function ToolHubMcpServerDialog({
               </Field>
             </div>
             {error ? (
-              <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">{t(error)}</div>
+              <InlineErrorNotice message={t(error)} />
             ) : null}
           </div>
         </DialogBody>
@@ -993,7 +994,7 @@ function ToolHubMcpJsonDialog({
               />
             </Field>
             {error ? (
-              <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">{t(error)}</div>
+              <InlineErrorNotice message={t(error)} />
             ) : null}
           </div>
         </DialogBody>
@@ -1213,9 +1214,7 @@ function DataSettingsSection({
           </div>
         ) : null}
         {error ? (
-          <div className="mt-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[11px] text-destructive">
-            {error}
-          </div>
+          <InlineErrorNotice className="mt-3" message={error} />
         ) : null}
       </div>
     </section>
@@ -1386,31 +1385,25 @@ function DeleteBotDialog({
           </Button>
         </DialogHeader>
         <DialogBody>
-          <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5">
-            <div className="flex items-start gap-2 text-[12px] font-medium text-destructive">
-              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{isBlocked ? t("This bot is being used by the following agents and cannot be deleted.") : t("Delete this bot?")}</span>
+          <DestructiveConfirmNotice title={isBlocked ? t("This bot is being used by the following agents and cannot be deleted.") : t("Delete this bot?")}>
+            <div className="truncate" title={config.name}>
+              <span className="font-medium text-foreground">{t("Name")}:</span> {config.name}
             </div>
-            <div className="mt-2 space-y-1 text-[11px] text-muted-foreground">
-              <div className="truncate" title={config.name}>
-                <span className="font-medium text-foreground">{t("Name")}:</span> {config.name}
-              </div>
-              <div className="truncate">
-                <span className="font-medium text-foreground">{t("Platform")}:</span> {t(botGatewayPlatformLabel(config.botGateway.platform))}
-              </div>
-              {isBlocked ? (
-                <div className="space-y-1 pt-1">
-                  {usedByProfiles.map((profile) => (
-                    <div className="truncate rounded border border-destructive/20 bg-background/70 px-2 py-1 text-foreground" key={profile.id} title={botUsageProfileLabel(profile, t)}>
-                      {botUsageProfileLabel(profile, t)}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div>{t("After deletion, this bot data cannot be recovered.")}</div>
-              )}
+            <div className="truncate">
+              <span className="font-medium text-foreground">{t("Platform")}:</span> {t(botGatewayPlatformLabel(config.botGateway.platform))}
             </div>
-          </div>
+            {isBlocked ? (
+              <div className="space-y-1 pt-1">
+                {usedByProfiles.map((profile) => (
+                  <div className="truncate rounded border border-destructive/20 bg-background/70 px-2 py-1 text-foreground" key={profile.id} title={botUsageProfileLabel(profile, t)}>
+                    {botUsageProfileLabel(profile, t)}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div>{t("After deletion, this bot data cannot be recovered.")}</div>
+            )}
+          </DestructiveConfirmNotice>
         </DialogBody>
         <DialogFooter>
           {isBlocked ? (
@@ -1828,9 +1821,7 @@ function BotConfigDialog({
             </div>
           </fieldset>
           {error ? (
-            <div className="mt-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
-              {error}
-            </div>
+            <InlineErrorNotice className="mt-3" message={error} />
           ) : null}
         </DialogBody>
         <DialogFooter>

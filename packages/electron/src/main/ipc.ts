@@ -34,6 +34,8 @@ import { getProviderAccountSnapshots, invalidateProviderAccountSnapshotCache, re
 import { detectProviderIcon } from "@ccr/core/providers/icons";
 import { fetchProviderManifest } from "@ccr/core/providers/manifest-service";
 import { getLocalAgentProviderCandidates, importLocalAgentProvider, probeLocalAgentProvider } from "@ccr/core/agents/local-providers/service";
+import { getCompatAccounts, probeCompatAccountQuota, setCompatAccountEnabled, upsertCompatAccount } from "@ccr/core/compat-relay/account-management";
+import type { CompatAccountQuotaProbeRequest, CompatAccountToggleRequest, CompatAccountUpsertRequest } from "@ccr/core/contracts/app";
 import { isLaunchAtLoginSupported, syncLaunchAtLogin } from "./launch-at-login";
 import { getProviderCatalogModels } from "@ccr/core/providers/model-catalog";
 import { getOpenRouterProviderCatalog } from "@ccr/core/providers/openrouter-provider-catalog";
@@ -102,6 +104,10 @@ ipcMain.handle(IPC_CHANNELS.appGetConfig, () => loadAppConfig());
 ipcMain.handle(IPC_CHANNELS.appGetOnboardingFinished, () => loadOnboardingFinished());
 ipcMain.handle(IPC_CHANNELS.appGetPendingProviderDeepLinks, () => deepLinkService.consumePendingProviderRequests());
 ipcMain.handle(IPC_CHANNELS.appGetLocalAgentProviderCandidates, () => getLocalAgentProviderCandidates());
+ipcMain.handle(IPC_CHANNELS.appGetCompatAccounts, () => getCompatAccounts());
+ipcMain.handle(IPC_CHANNELS.appUpsertCompatAccount, (_event, request: CompatAccountUpsertRequest) => upsertCompatAccount(request));
+ipcMain.handle(IPC_CHANNELS.appSetCompatAccountEnabled, (_event, request: CompatAccountToggleRequest) => setCompatAccountEnabled(request));
+ipcMain.handle(IPC_CHANNELS.appProbeCompatAccountQuota, (_event, request: CompatAccountQuotaProbeRequest) => probeCompatAccountQuota(request));
 ipcMain.handle(IPC_CHANNELS.appGetProfileOpenCommand, async (_event, request: ProfileOpenRequest) => {
   return getProfileOpenCommand(await loadAppConfig(), request, {
     commandName: desktopCliCommandName,

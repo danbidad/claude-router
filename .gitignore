@@ -21,3 +21,4 @@ blob-report
 .tmp
 .test-dist
 docker/local-ai-gateway/*.tgz
+handoff.md

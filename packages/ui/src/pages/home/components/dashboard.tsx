@@ -22,6 +22,7 @@ import {
   useEffect, useMemo, useRef, useSensor, useSensors, useSortable,
   useState, X, XAxis, YAxis
 } from "../shared/index";
+import { DestructiveConfirmNotice, InlineErrorNotice } from "./inline-error-notice";
 import { buildTokenActivity, type TokenActivityCell } from "@/lib/usage-activity";
 import { LogExpandedDetails } from "./network-logs";
 import { ShareCardWidget } from "./share-cards";
@@ -549,17 +550,11 @@ export function OverviewStatisticsResetDialog({
         </DialogHeader>
 
         <DialogBody>
-          <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5">
-            <div className="flex items-start gap-2 text-[12px] font-medium text-destructive">
-              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{t("Reset Overview statistics?")}</span>
-            </div>
-            <div className="mt-2 space-y-1 text-[11px] text-muted-foreground">
-              <div>{t("Overview statistics data will be deleted and cannot be recovered.")}</div>
-              <div>{t("This clears the usage events used by the Overview page. Request logs and configuration are not deleted.")}</div>
-            </div>
-          </div>
-          {error ? <div className="mt-3 rounded-md border border-destructive/25 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">{error}</div> : null}
+          <DestructiveConfirmNotice title={t("Reset Overview statistics?")}>
+            <div>{t("Overview statistics data will be deleted and cannot be recovered.")}</div>
+            <div>{t("This clears the usage events used by the Overview page. Request logs and configuration are not deleted.")}</div>
+          </DestructiveConfirmNotice>
+          <InlineErrorNotice className="mt-3" message={error} />
         </DialogBody>
 
         <DialogFooter>
@@ -3927,7 +3922,7 @@ function CodexResetCreditDialog({
                 ) : null}
               </AnimatePresence>
             </Button>
-            {error ? <div className="mt-3 rounded-md border border-destructive/25 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">{error}</div> : null}
+            <InlineErrorNotice className="mt-3" message={error} />
           </div>
         </DialogBody>
       </DialogContent>
@@ -4591,10 +4586,7 @@ export function AgentAnalysisView({
       </div>
 
       {error ? (
-        <div className="flex shrink-0 items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
-          <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <InlineErrorNotice className="shrink-0" message={error} />
       ) : null}
 
       {snapshot.requestScanTruncated ? (

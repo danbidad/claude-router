@@ -2,6 +2,9 @@ import { withoutDeferredToolFlags } from "@ccr/core/gateway/features/deferred-to
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline, Readable } from "node:stream";
+import { pipeline as streamPipeline } from "node:stream/promises";
+import { compatRelayPath } from "@ccr/core/compat-relay/provider-config";
+import { createCompatRelayService } from "@ccr/core/compat-relay/relay-service";
 import type { ApiKeyConfig, AppConfig, GatewayProviderConfig, GatewayProviderProtocol, ProfileConfig, RouterRule } from "@ccr/core/contracts/app";
 import {
   claudeCodeWifTokenPath,
@@ -202,6 +205,8 @@ export async function createGatewayPlugin(input: GatewayPluginFactoryInput = {})
   }
   const publicGatewayMode = readPublicGatewayMode(input.plugin?.config);
   const coreAuthToken = readCoreAuthToken(input.plugin?.config);
+  const compatBase = isRecord(input.plugin?.config) ? stringValue(input.plugin.config.compatBase) : undefined;
+  const compatRelay = createCompatRelayService();
   const publicAuthKeys = readPublicAuthKeys(input.plugin?.config);
 
   const scriptRuntime = hasScriptRules(config.Router.rules)
@@ -239,7 +244,17 @@ export async function createGatewayPlugin(input: GatewayPluginFactoryInput = {})
 
         return routeWithRouter(router, payload);
       }
-    }, {
+    }, ...(["agy", "codex"] as const).map((provider) => ({
+      auth: "none" as const,
+      key: `ccr-compat-relay-${provider}`,
+      method: "ALL" as const,
+      path: `${compatRelayPath}/${provider}/*`,
+      priority: "pre" as const,
+      handler: ({ request, reply }: { request: GatewayPluginHttpRequest; reply: GatewayPluginHttpReply }) =>
+        handleCompatRelayRoute(request, reply, coreAuthToken, provider === "agy"
+          ? compatRelay.handleAgyRequest
+          : compatRelay.handleCodexRequest)
+    })), {
       auth: "none",
       key: "ccr-runtime-config-control",
       method: "ALL",
@@ -413,6 +428,21 @@ export async function createGatewayPlugin(input: GatewayPluginFactoryInput = {})
     // Apply compatibility after protocol conversion, to this attempt only.
     // Editing the ingress body here would leak the change into later fallback providers.
     providerHooks: [{
+      key: "ccr-compat-relay-headers",
+      transformRequest: ({ request, upstreamRequest }: { request?: GatewayPluginHttpRequest; upstreamRequest: UpstreamRequest }) => {
+        const url = upstreamRequest.url;
+        const agy = compatBase && url?.startsWith(`${compatBase}/agy/`);
+        const codex = compatBase && url?.startsWith(`${compatBase}/codex/`);
+        if (!coreAuthToken || (!agy && !codex)) return { ok: true, value: upstreamRequest };
+        const sessionId = readHeader(request?.headers, "x-session-id") ?? readHeader(request?.headers, ccrRouteSessionIdHeader);
+        const authHeader = agy ? "x-goog-api-key" : "authorization";
+        const headers = Object.fromEntries(Object.entries(upstreamRequest.headers ?? {})
+          .filter(([name]) => name.toLowerCase() !== authHeader && (!sessionId || name.toLowerCase() !== "x-session-id")));
+        headers[authHeader] = agy ? coreAuthToken : `Bearer ${coreAuthToken}`;
+        if (sessionId) headers["x-session-id"] = sessionId;
+        return { ok: true, value: { ...upstreamRequest, headers } };
+      }
+    }, {
       key: "ccr-deferred-tool-compatibility",
       transformRequest: (input: { upstreamRequest: UpstreamRequest; targetProviderConfig?: { name?: string } }) => {
         const provider = modelRegistryForConfig(config).findProvider(input.targetProviderConfig?.name);
@@ -1436,6 +1466,59 @@ function isStaticBypassToken(token: string, coreAuthToken: string | undefined, p
 function isCoreGatewayRequest(headers: Record<string, HeaderValue> | undefined, coreAuthToken: string | undefined): boolean {
   const token = readHeader(headers, coreGatewayAuthHeader)?.trim();
   return Boolean(token && coreAuthToken && constantTimeEqual(token, coreAuthToken));
+}
+
+async function handleCompatRelayRoute(
+  request: GatewayPluginHttpRequest,
+  reply: GatewayPluginHttpReply,
+  coreAuthToken: string | undefined,
+  relay: (request: Request) => Promise<Response>
+): Promise<unknown> {
+  const authorization = readHeader(request.headers, "authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  const tokens = ["x-goog-api-key", "x-api-key", "api-key"].map((name) => readHeader(request.headers, name)?.trim());
+  if (!coreAuthToken || (!isCoreGatewayRequest(request.headers, coreAuthToken) &&
+      ![authorization, ...tokens].some((token) => token && constantTimeEqual(token, coreAuthToken)))) {
+    return reply.code(401).send({ error: { message: "Unauthorized compatibility relay request." } });
+  }
+
+  const raw = reply.raw;
+  if (!raw || !reply.hijack) return reply.code(500).send({ error: { message: "Relay requires a streaming HTTP reply." } });
+  reply.hijack();
+  const controller = new AbortController();
+  const onDisconnect = () => {
+    if (!raw.writableFinished) controller.abort();
+  };
+  raw.once("close", onDisconnect);
+  if (raw.destroyed) onDisconnect();
+  try {
+    const method = request.method ?? "GET";
+    const body = method === "GET" || method === "HEAD" ? undefined : new Uint8Array(httpRequestBodyBuffer(request.body));
+    const response = await relay(new Request(new URL(request.url ?? "/", "http://ccr.local"), {
+      body,
+      headers: stringHeaders(request.headers),
+      method,
+      signal: controller.signal
+    }));
+    if (controller.signal.aborted) {
+      await response.body?.cancel();
+      return;
+    }
+    raw.statusCode = response.status;
+    response.headers.forEach((value, name) => raw.setHeader(name, value));
+    if (response.body) {
+      await streamPipeline(Readable.fromWeb(response.body as import("node:stream/web").ReadableStream), raw, {
+        signal: controller.signal
+      });
+    } else {
+      raw.end();
+    }
+  } catch {
+    if (raw.destroyed) return;
+    if (raw.headersSent) raw.destroy();
+    else sendRawJson(raw, 502, { error: { message: "Compatibility relay request failed." } });
+  } finally {
+    raw.removeListener("close", onDisconnect);
+  }
 }
 
 function constantTimeEqual(left: string, right: string): boolean {

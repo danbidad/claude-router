@@ -416,7 +416,7 @@ function resolveUserPath(value: string): string {
 }
 
 function homeDir(): string {
-  return process.env.HOME || process.env.USERPROFILE || ".";
+  return process.env.CCR_INTERNAL_HOME_DIR?.trim() || process.env.HOME || process.env.USERPROFILE || ".";
 }
 
 function sanitizeCodexProviderId(value: string): string {

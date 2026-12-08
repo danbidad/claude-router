@@ -1,4 +1,6 @@
 import { anthropicProviderPreset } from "@ccr/core/providers/presets/anthropic/index";
+import { antigravityProviderPreset } from "@ccr/core/providers/presets/antigravity/index";
+import { codexCompatProviderPreset } from "@ccr/core/providers/presets/codex/index";
 import { bailianProviderPreset } from "@ccr/core/providers/presets/bailian/index";
 import { claudeApiProviderPreset } from "@ccr/core/providers/presets/claudeapi/index";
 import { code0ProviderPreset } from "@ccr/core/providers/presets/code0/index";
@@ -45,6 +47,8 @@ export const providerPresets: ProviderPreset[] = [
   openaiProviderPreset,
   anthropicProviderPreset,
   geminiProviderPreset,
+  antigravityProviderPreset,
+  codexCompatProviderPreset,
   openRouterProviderPreset,
   nvidiaProviderPreset,
   openCodeGoProviderPreset,

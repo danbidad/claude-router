@@ -6,6 +6,7 @@ import type {
   LocalAgentProviderProbeResult
 } from "@ccr/core/contracts/app";
 import { claudeCodeCandidate, importClaudeCodeProvider } from "@ccr/core/agents/local-providers/claude-code";
+import { antigravityCandidate, importAntigravityProvider } from "@ccr/core/agents/local-providers/antigravity";
 import { codexCandidate, importCodexProvider, probeCodexProvider } from "@ccr/core/agents/local-providers/codex";
 import { grokCandidate, importGrokProvider } from "@ccr/core/agents/local-providers/grok";
 import { importKimiProvider, kimiCandidates } from "@ccr/core/agents/local-providers/kimi";
@@ -19,7 +20,12 @@ export { kimiAccessTokenExpired, kimiIdentityHeaders, readKimiAuth, resolveKimiA
 export { readZcodeLocalProviderCredential, zcodeDefaultBaseUrl } from "@ccr/core/agents/local-providers/zcode";
 export { localAgentProviderApiKey, type OAuthTokenSet } from "@ccr/core/agents/local-providers/shared";
 
-export function getLocalAgentProviderCandidates(): LocalAgentProviderCandidate[] {
+export async function getLocalAgentProviderCandidates(): Promise<LocalAgentProviderCandidate[]> {
+  return [await antigravityCandidate(), ...otherLocalAgentProviderCandidates()]
+    .filter((candidate) => candidate.status !== "missing");
+}
+
+function otherLocalAgentProviderCandidates(): LocalAgentProviderCandidate[] {
   return [
     codexCandidate(),
     claudeCodeCandidate(),
@@ -27,18 +33,23 @@ export function getLocalAgentProviderCandidates(): LocalAgentProviderCandidate[]
     ...kimiCandidates(),
     ...opencodeCandidates(),
     zcodeCandidate()
-  ].filter((candidate) => candidate.status !== "missing");
+  ];
 }
 
 export async function importLocalAgentProvider(request: LocalAgentProviderImportRequest): Promise<LocalAgentProviderImportResult> {
-  const candidate = getLocalAgentProviderCandidates().find((item) => item.id === request.id);
-  if (!candidate) {
+  const candidate = request.id === "antigravity"
+    ? await antigravityCandidate()
+    : otherLocalAgentProviderCandidates().find((item) => item.id === request.id);
+  if (!candidate || candidate.status === "missing") {
     throw new Error("Local agent provider was not found.");
   }
   if (!candidate.importable) {
     throw new Error(candidate.detail || "Local agent login is not importable.");
   }
 
+  if (candidate.kind === "antigravity") {
+    return importAntigravityProvider(candidate, request.providerNames ?? []);
+  }
   if (candidate.kind === "codex") {
     return importCodexProvider(candidate, request.providerNames ?? []);
   }
@@ -58,8 +69,10 @@ export async function importLocalAgentProvider(request: LocalAgentProviderImport
 }
 
 export async function probeLocalAgentProvider(request: LocalAgentProviderProbeRequest): Promise<LocalAgentProviderProbeResult> {
-  const candidate = getLocalAgentProviderCandidates().find((item) => item.id === request.id);
-  if (!candidate) {
+  const candidate = request.id === "antigravity"
+    ? await antigravityCandidate()
+    : otherLocalAgentProviderCandidates().find((item) => item.id === request.id);
+  if (!candidate || candidate.status === "missing") {
     throw new Error("Local agent provider was not found.");
   }
   if (candidate.kind === "codex") {

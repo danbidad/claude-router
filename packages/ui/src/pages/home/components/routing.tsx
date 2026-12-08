@@ -1,8 +1,9 @@
 import { useDraftClose } from "./unsaved-changes";
+import { DestructiveConfirmNotice } from "./inline-error-notice";
 import {
   AddRoutingRuleDraft, AnimatedListItem, AnimatePresence, AppConfig, ArrowDown,
   ArrowUp, Badge, buildRoutingRuleRows, Button, Card, CardContent,
-  CardHeader, Check, CircleAlert, clampNumber, cn, createRouteModelOptions, createRoutingRewriteDraftRow,
+  CardHeader, Check, clampNumber, cn, createRouteModelOptions, createRoutingRewriteDraftRow,
   Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle,
   disclosureSpringTransition, Field, formatRouterRuleCondition, formatRouterRuleTarget, GatewayProviderConfig, Input,
   AppI18nContext, appCopy, ExternalLink, FolderOpen, motion, normalizeRouteScriptSampleRequest, normalizeRouterFallbackConfig, Pencil, Plus, Route, RouterFallbackConfig,
@@ -338,24 +339,18 @@ export function DeleteRoutingRuleDialog({
         </DialogHeader>
 
         <DialogBody>
-          <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5">
-            <div className="flex items-start gap-2 text-[12px] font-medium text-destructive">
-              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{t("Delete this routing rule from the configuration?")}</span>
+          <DestructiveConfirmNotice title={t("Delete this routing rule from the configuration?")}>
+            <div className="truncate" title={name}>
+              <span className="font-medium text-foreground">{t("Name")}:</span> {name}
             </div>
-            <div className="mt-2 space-y-1 text-[11px] text-muted-foreground">
-              <div className="truncate" title={name}>
-                <span className="font-medium text-foreground">{t("Name")}:</span> {name}
-              </div>
-              <div className="truncate" title={condition}>
-                <span className="font-medium text-foreground">{t("Condition")}:</span> {condition}
-              </div>
-              <div className="truncate" title={target}>
-                <span className="font-medium text-foreground">{t("Request action")}:</span> {target}
-              </div>
-              <div>{t("This action is applied immediately to the draft config and will auto-save with other changes.")}</div>
+            <div className="truncate" title={condition}>
+              <span className="font-medium text-foreground">{t("Condition")}:</span> {condition}
             </div>
-          </div>
+            <div className="truncate" title={target}>
+              <span className="font-medium text-foreground">{t("Request action")}:</span> {target}
+            </div>
+            <div>{t("This action is applied immediately to the draft config and will auto-save with other changes.")}</div>
+          </DestructiveConfirmNotice>
         </DialogBody>
 
         <DialogFooter>

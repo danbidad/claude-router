@@ -1,13 +1,14 @@
 import {
   AddApiKeyDraft, AnimatedDisclosure, AnimatedIconSwap, AnimatedListItem, AnimatePresence, apiKeyExpirationOptions, ApiKeyExpirationPreset,
   ApiKeyLimitDraftRow, ApiKeyLimitMetric, apiKeyLimitMetricOptions, ApiKeyListItem, apiKeyMatchesQuery, Button,
-  Card, CardContent, CardHeader, Check, ChevronDown, CircleAlert,
+  Card, CardContent, CardHeader, Check, ChevronDown,
   cn, Copy, copyTextToClipboard, createApiKeyLimitDraftRow, Dialog, DialogBody,
   DialogContent, DialogFooter, DialogHeader, DialogTitle, disclosureSpringTransition, Field,
   formatApiKeyExpiration, formatApiKeyLimits, Input, KeyRound, limitWindowOptions, LimitWindowPreset,
   motion, Pencil, Plus, Search, SelectControl, translateOptions,
   Trash2, useAppText, useMemo, useState, X
 } from "../shared/index";
+import { InlineErrorNotice } from "./inline-error-notice";
 export function ApiKeysView({
   addApiKey,
   apiKeys,
@@ -61,7 +62,7 @@ export function ApiKeysView({
           </Button>
         </CardHeader>
         <CardContent className="min-h-0 flex-1 overflow-auto p-0">
-          {error ? <div className="m-4 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive flex items-start gap-2"><CircleAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" /><span>{error}</span></div> : null}
+          {error ? <InlineErrorNotice className="m-4" message={error} /> : null}
           {apiKeys.length === 0 ? (
             <div className="m-4 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-10 text-center">
               <KeyRound className="mx-auto mb-2 h-7 w-7 text-muted-foreground/40" />
@@ -185,7 +186,7 @@ export function AddApiKeyDialog({
           </motion.div>
           <ApiKeyAdvancedSettings draft={draft} onChange={onChange} />
 
-          {error ? <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive flex items-start gap-2"><CircleAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" /><span>{error}</span></div> : null}
+          {error ? <InlineErrorNotice className="mt-3" message={error} /> : null}
         </DialogBody>
 
         <DialogFooter>
@@ -323,7 +324,7 @@ export function EditApiKeyDialog({
 
           <ApiKeyAdvancedSettings defaultOpen draft={draft} onChange={onChange} />
 
-          {error ? <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive flex items-start gap-2"><CircleAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" /><span>{error}</span></div> : null}
+          {error ? <InlineErrorNotice className="mt-3" message={error} /> : null}
         </DialogBody>
 
         <DialogFooter>

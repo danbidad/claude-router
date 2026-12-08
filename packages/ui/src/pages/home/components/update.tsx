@@ -1,7 +1,8 @@
 import {
-  AppCopy, AppUpdateStatus, Button, Check, CircleAlert, cn, Dialog, DialogBody,
+  AppCopy, AppUpdateStatus, Button, Check, cn, Dialog, DialogBody,
   DialogContent, DialogFooter, DialogHeader, DialogTitle, Download, LoaderCircle, RefreshCw, X
 } from "../shared/index";
+import { InlineErrorNotice } from "./inline-error-notice";
 
 export type UpdateActionBusy = "" | "check" | "download" | "install";
 
@@ -113,12 +114,7 @@ export function UpdateDialog({
             </div>
           ) : null}
 
-          {displayedError ? (
-            <div className="flex min-w-0 items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
-              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span className="min-w-0 break-words">{displayedError}</span>
-            </div>
-          ) : null}
+          <InlineErrorNotice message={displayedError} />
 
           {releaseNotes ? (
             <div className="grid gap-1 rounded-md border border-border bg-background px-3 py-2">

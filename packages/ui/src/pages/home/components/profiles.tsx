@@ -12,6 +12,7 @@ import {
   copyTextToClipboard, formatClaudeSettingsDraft, formatRouterRuleCondition, formatRouterRuleTarget, isClaudeSettingsDraftValid, isPlainRecord, isRoutingRuleDraftSubmittable, normalizeProviderModelSelector, routerRuleTypeLabel, routingRuleFromDraft, type RouterRule, uniqueStrings, useResolvedAppLanguage, validateProfileEnvRows,
   useCallback, useEffect, useMemo, useRef, useState, X
 } from "../shared/index";
+import { DestructiveConfirmNotice, InlineErrorNotice } from "./inline-error-notice";
 import claudeCodeConfigOptionsJson from "@/generated/claude-code-config-options.json";
 import { PopoverPortal } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -295,9 +296,7 @@ export function ProfileView({
           </div>
 
           {applyError ? (
-            <div className="whitespace-pre-wrap rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
-              {t(applyError)}
-            </div>
+            <InlineErrorNotice message={t(applyError)} />
           ) : null}
         </CardContent>
       </Card>
@@ -367,21 +366,15 @@ export function DeleteProfileDialog({
         </DialogHeader>
 
         <DialogBody>
-          <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5">
-            <div className="flex items-start gap-2 text-[12px] font-medium text-destructive">
-              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{t("Delete this agent profile from the configuration?")}</span>
+          <DestructiveConfirmNotice title={t("Delete this agent profile from the configuration?")}>
+            <div className="truncate" title={name}>
+              <span className="font-medium text-foreground">{t("Name")}:</span> {name}
             </div>
-            <div className="mt-2 space-y-1 text-[11px] text-muted-foreground">
-              <div className="truncate" title={name}>
-                <span className="font-medium text-foreground">{t("Name")}:</span> {name}
-              </div>
-              <div className="truncate" title={agent}>
-                <span className="font-medium text-foreground">{t("Agent")}:</span> {agent}
-              </div>
-              <div>{t("This action is applied immediately to the draft config and will auto-save with other changes.")}</div>
+            <div className="truncate" title={agent}>
+              <span className="font-medium text-foreground">{t("Agent")}:</span> {agent}
             </div>
-          </div>
+            <div>{t("This action is applied immediately to the draft config and will auto-save with other changes.")}</div>
+          </DestructiveConfirmNotice>
         </DialogBody>
 
         <DialogFooter>
@@ -489,9 +482,7 @@ export function ProfileOpenDialog({
               />
             )}
             {error ? (
-              <div className="whitespace-pre-wrap rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
-                {t(error)}
-              </div>
+              <InlineErrorNotice message={t(error)} />
             ) : null}
           </div>
         </DialogBody>
@@ -1114,9 +1105,7 @@ export function AddProfileForm({
         </div>
       ) : null}
       {error ? (
-        <div className="mt-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
-          {t(error)}
-        </div>
+        <InlineErrorNotice className="mt-3" message={t(error)} />
       ) : null}
     </>
   );
@@ -2264,7 +2253,7 @@ function HandoffTargetPicker({
         </div>
       ) : null}
       {scan.error ? (
-        <div className="break-words text-[11px] text-destructive">{scan.error}</div>
+        <InlineErrorNotice className="text-[11px]" message={scan.error} />
       ) : null}
     </div>
   );

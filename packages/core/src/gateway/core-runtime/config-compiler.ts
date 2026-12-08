@@ -1,10 +1,11 @@
+import { compatRelayEndpointProvider, compatRelayPath, compatRelayPluginProvider } from "@ccr/core/compat-relay/provider-config";
 import { localCodexOauthConfig } from "@ccr/core/agents/local-providers/codex-scopes";
 /**
  * Extracted from gateway/service.ts. Keep this module focused on its named gateway boundary.
  */
 import { isGatewayProviderEnabled } from "@ccr/core/contracts/app";
 import type { AppConfig, GatewayProviderConfig, GatewayProviderProtocol, VirtualModelProfileConfig } from "@ccr/core/contracts/app";
-import { codexDefaultBaseUrl, kimiAccessTokenExpired, kimiIdentityHeaders, localAgentProviderApiKey, readClaudeCodeOauth, readCodexAuth, readGrokAuth, readKimiAuth, resolveGrokAuth, resolveKimiAuth } from "@ccr/core/agents/local-providers/service";
+import { kimiAccessTokenExpired, kimiIdentityHeaders, readClaudeCodeOauth, readCodexAuth, readGrokAuth, readKimiAuth, resolveGrokAuth, resolveKimiAuth } from "@ccr/core/agents/local-providers/service";
 import { grokAccessTokenExpired, grokClientVersion } from "@ccr/core/agents/local-providers/grok";
 import { pluginService } from "@ccr/core/plugins/service";
 import { normalizeRouteSelector, providerRuntimeId } from "@ccr/core/routing/model-registry";
@@ -64,21 +65,29 @@ export async function compileCoreGatewayConfig(
     ...pluginService.getCoreProviderPlugins()
   ]);
   const configuredProviderPlugins = allConfiguredProviderPlugins.filter(providerPluginEnabled);
-  const configuredProviderPluginsWithLocalCodexFallbacks = withMissingCodexOauthProviderPlugins(
-    configuredProviderPlugins,
-    allConfiguredProviderPlugins,
-    config.Providers.filter(isGatewayProviderEnabled)
-  );
-  const providerPluginsWithRuntimeDefaults = await withKimiOauthRuntimeDefaults(
-    await withGrokOauthRuntimeDefaults(withClaudeCodeOauthRuntimeDefaults(withCodexOauthRuntimeDefaults(configuredProviderPluginsWithLocalCodexFallbacks)))
-  );
-  const codexOauthProviderNames = codexOauthLocalProviderNames(providerPluginsWithRuntimeDefaults);
   const enabledProviders = config.Providers.filter(isGatewayProviderEnabled);
-  const providerPlugins = normalizeCoreProviderPluginNames(providerPluginsWithRuntimeDefaults, enabledProviders);
-  const providerPluginsWithCapabilityAliases = withProviderCapabilityPluginAliases(providerPlugins, enabledProviders);
   const virtualModelProfiles = coreGatewayVirtualModelProfiles(config);
   const runtimeHost = options.runtimeHost ?? config.gateway.coreHost;
   const runtimePort = options.runtimePort ?? config.gateway.corePort;
+  const compatConnectHost = runtimeHost === "0.0.0.0" || runtimeHost === "::" ? "127.0.0.1" : runtimeHost;
+  const compatBase = `${endpoint(compatConnectHost, runtimePort)}${compatRelayPath}`;
+  const compatCodexNames = new Set<string>();
+  const configuredProviders = enabledProviders.flatMap((provider) =>
+    toCoreGatewayProviders(provider).map((runtimeProvider) => {
+      const compiled = compileCompatProvider(provider, runtimeProvider, configuredProviderPlugins, compatBase, coreAuthToken);
+      if (compiled.baseurl === `${compatBase}/codex`) {
+        compatCodexNames.add(compiled.name.toLowerCase());
+        compatCodexNames.add(provider.name.trim().toLowerCase());
+        compatCodexNames.add(providerRuntimeId(provider).toLowerCase());
+      }
+      return compiled;
+    }));
+  const runtimeProviderPlugins = normalizeCoreProviderPluginNames(configuredProviderPlugins, enabledProviders);
+  const providerPluginsWithCapabilityAliases = withProviderCapabilityPluginAliases(runtimeProviderPlugins, enabledProviders)
+    .map((plugin) => withoutCompatCodexOauth(plugin, compatCodexNames));
+  const providerPluginsWithRuntimeDefaults = await withKimiOauthRuntimeDefaults(
+    await withGrokOauthRuntimeDefaults(withClaudeCodeOauthRuntimeDefaults(withCodexOauthRuntimeDefaults(providerPluginsWithCapabilityAliases)))
+  );
   const coreEndpoint = endpoint(runtimeHost, runtimePort);
   const proxyPreloadFile = upstreamProxyUrl ? writeGatewayProxyPreloadFile() : undefined;
   const proxyEnv = upstreamProxyUrl
@@ -97,14 +106,9 @@ export async function compileCoreGatewayConfig(
       token: billingUsageSyncToken
     }
   );
-  const providers = [
-    ...enabledProviders
-      .flatMap((provider) => toCoreGatewayProviders(withCodexOauthProviderBaseUrl(provider, codexOauthProviderNames)))
-      .filter((provider): provider is CoreGatewayProvider => Boolean(provider)),
-    ...builtinToolArtifacts.providers
-  ];
-  const routerPlugin = routerPluginConfig(config, options, coreAuthToken);
-  const localAgentAuthProviderHookPlugin = localAgentAuthProviderHookPluginConfig(providerPluginsWithCapabilityAliases);
+  const providers = [...configuredProviders, ...builtinToolArtifacts.providers];
+  const routerPlugin = routerPluginConfig(config, options, coreAuthToken, compatBase);
+  const localAgentAuthProviderHookPlugin = localAgentAuthProviderHookPluginConfig(providerPluginsWithRuntimeDefaults);
   const pluginAgentConfig = isRecord(pluginCoreGatewayConfig.agent) ? pluginCoreGatewayConfig.agent : {};
   const pluginMcpServers = Array.isArray(pluginAgentConfig.mcpServers) ? pluginAgentConfig.mcpServers : [];
   const externalMcpServers = [
@@ -177,7 +181,7 @@ export async function compileCoreGatewayConfig(
     rawTrace: buildRawTraceConfig(config, rawTraceSyncToken, {
       standaloneUsageCapture: options.publicGatewayMode === true
     }),
-    providerPlugins: providerPluginsWithCapabilityAliases.map(withoutStaticLocalOauthAuth),
+    providerPlugins: providerPluginsWithRuntimeDefaults.map(withoutStaticLocalOauthAuth),
     providers,
     virtualModelProfiles
   };
@@ -186,7 +190,8 @@ export async function compileCoreGatewayConfig(
 function routerPluginConfig(
   config: AppConfig,
   options: CoreGatewayCompileOptions = {},
-  coreAuthToken: string
+  coreAuthToken: string,
+  compatBase: string
 ): Record<string, unknown> | undefined {
   if (!gatewayRuntimeSupportsRouterPlugin()) {
     return undefined;
@@ -194,6 +199,7 @@ function routerPluginConfig(
   return {
     config: {
       appConfig: config,
+      compatBase,
       coreAuthToken,
       publicAuthKeys: options.publicAuthKeys,
       publicGatewayMode: options.publicGatewayMode === true
@@ -294,87 +300,40 @@ function providerPluginEnabled(plugin: unknown): boolean {
 }
 
 
-function withMissingCodexOauthProviderPlugins(
-  providerPlugins: unknown[],
-  explicitProviderPlugins: unknown[],
-  providers: GatewayProviderConfig[]
-): unknown[] {
-  const codexAuth = readCodexAuth();
-  if (!codexAuth?.accessToken && !codexAuth?.refreshToken) {
-    return providerPlugins;
-  }
+function compileCompatProvider(
+  provider: GatewayProviderConfig,
+  runtimeProvider: CoreGatewayProvider,
+  plugins: unknown[],
+  compatBase: string,
+  coreAuthToken: string
+): CoreGatewayProvider {
+  const { type } = runtimeProvider;
+  const relay = type === "gemini_generate_content" ? "agy" : type === "openai_responses" ? "codex" : undefined;
+  if (!relay) return runtimeProvider;
 
-  const codexOauthProviderNames = codexOauthLocalProviderNames(explicitProviderPlugins);
-  const additions: unknown[] = [];
-  for (const provider of providers) {
-    if (!isLocalCodexOauthProvider(provider)) {
-      continue;
-    }
-    const runtimeName = providerRuntimeId(provider);
-    const capabilityName = providerCapabilityInternalName(provider, "openai_responses");
-    if (
-      codexOauthProviderNames.has(provider.name) ||
-      codexOauthProviderNames.has(runtimeName) ||
-      codexOauthProviderNames.has(capabilityName)
-    ) {
-      continue;
-    }
+  const name = runtimeProvider.name.toLowerCase();
+  const matchesPlugin = plugins.some((plugin) => {
+    if (!isRecord(plugin) || compatRelayPluginProvider(plugin) !== relay) return false;
+    const binding = stringValue(plugin.providerName)?.toLowerCase();
+    return Boolean(binding && (name === binding || binding === provider.name.trim().toLowerCase() ||
+      binding === providerRuntimeId(provider).toLowerCase() || name.startsWith(`${binding}::cred:`) ||
+      providerCapabilityNameMatches(provider, type, binding)));
+  });
+  const endpointProvider = compatRelayEndpointProvider(runtimeProvider.baseurl, runtimeProvider.apikey);
+  const isAntigravity = relay === "agy" && provider.provider?.trim().toLowerCase() === "antigravity";
+  if (!matchesPlugin && endpointProvider !== relay && !isAntigravity) return runtimeProvider;
 
-    const keyPrefix = `ccr-local-agent-${providerNameSlug(runtimeName)}`;
-    additions.push({
-      codexOauth: {
-        accessToken: codexAuth.accessToken,
-        ...(codexAuth.accountId ? { accountId: codexAuth.accountId } : {}),
-        refreshIfMissingAccessToken: true,
-        refreshToken: codexAuth.refreshToken,
-        required: true
-      },
-      key: `${keyPrefix}-codex-oauth-recovered`,
-      providerName: provider.name
-    });
-  }
-
-  return additions.length > 0 ? [...providerPlugins, ...additions] : providerPlugins;
+  return { ...runtimeProvider, apikey: coreAuthToken, baseurl: `${compatBase}/${relay}` };
 }
 
-function isLocalCodexOauthProvider(provider: GatewayProviderConfig): boolean {
-  const protocol =
-    normalizeProviderProtocol(provider.type) ??
-    normalizeProviderProtocol(provider.provider) ??
-    inferProtocol(provider);
-  return protocol === "openai_responses" &&
-    providerApiKeyValue(provider) === localAgentProviderApiKey &&
-    normalizeCodexProviderBaseUrl(providerBaseUrlValue(provider)) === normalizeCodexProviderBaseUrl(codexDefaultBaseUrl);
+function withoutCompatCodexOauth(plugin: unknown, codexNames: Set<string>): unknown {
+  if (!isRecord(plugin) || !("codexOauth" in plugin)) return plugin;
+  const name = stringValue(plugin.providerName)?.toLowerCase();
+  if (name && ![...codexNames].some((target) => target === name || target.startsWith(`${name}::cred:`))) return plugin;
+  if (!name && codexNames.size === 0) return plugin;
+  const { codexOauth: _codexOauth, ...rest } = plugin;
+  return rest;
 }
-
-function providerApiKeyValue(provider: GatewayProviderConfig): string {
-  return provider.api_key || provider.apiKey || provider.apikey || "";
-}
-
-function providerBaseUrlValue(provider: GatewayProviderConfig): string {
-  return provider.api_base_url || provider.baseurl || provider.baseUrl || "";
-}
-
-function normalizeCodexProviderBaseUrl(value: string): string {
-  try {
-    const url = new URL(value);
-    url.hash = "";
-    url.search = "";
-    url.pathname = url.pathname.replace(/\/+$/g, "");
-    return url.toString().replace(/\/+$/g, "");
-  } catch {
-    return value.trim().replace(/\/+$/g, "");
-  }
-}
-
-function providerNameSlug(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_.-]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "provider";
-}
-
 
 export function normalizeCoreGatewayVirtualModelProfiles(profiles: unknown[], config: AppConfig): unknown[] {
   return profiles.map((profile) => normalizeCoreGatewayVirtualModelProfile(profile, config));
@@ -701,62 +660,6 @@ async function withKimiOauthRuntimeDefaults(providerPlugins: unknown[]): Promise
 }
 
 
-function codexOauthLocalProviderNames(providerPlugins: unknown[]): Set<string> {
-  const names = new Set<string>();
-  for (const plugin of providerPlugins) {
-    if (!isLocalCodexOauthProviderPlugin(plugin)) {
-      continue;
-    }
-    addProviderNameVariants(names, stringValue(plugin.providerName));
-  }
-  return names;
-}
-
-
-function withCodexOauthProviderBaseUrl(
-  provider: GatewayProviderConfig,
-  codexOauthProviderNames: Set<string>
-): GatewayProviderConfig {
-  const protocol =
-    normalizeProviderProtocol(provider.type) ??
-    normalizeProviderProtocol(provider.provider) ??
-    inferProtocol(provider);
-  const names = [
-    provider.name,
-    providerRuntimeId(provider),
-    providerCapabilityInternalName(provider, "openai_responses")
-  ];
-  if (!names.some((name) => codexOauthProviderNames.has(name))) {
-    return provider;
-  }
-
-  if (protocol !== "openai_responses") {
-    return provider;
-  }
-
-  const capabilities = Array.isArray(provider.capabilities)
-    ? provider.capabilities.map((capability) => {
-        const capabilityProtocol = normalizeProviderProtocol(capability.type);
-        if (capabilityProtocol !== "openai_responses") {
-          return capability;
-        }
-        return {
-          ...capability,
-          baseUrl: codexDefaultBaseUrl
-        };
-      })
-    : provider.capabilities;
-
-  return {
-    ...provider,
-    api_base_url: codexDefaultBaseUrl,
-    baseUrl: codexDefaultBaseUrl,
-    baseurl: codexDefaultBaseUrl,
-    capabilities
-  };
-}
-
-
 function isLocalCodexOauthProviderPlugin(value: unknown): value is Record<string, unknown> & { codexOauth: Record<string, unknown> } {
   if (!isRecord(value) || !isRecord(value.codexOauth)) {
     return false;
@@ -890,16 +793,4 @@ function withCodexBackendRequestTransform(request: unknown): Record<string, unkn
     ...currentRequest,
     bodyRemove: uniqueStrings([...bodyRemove, "max_output_tokens", "stop"])
   };
-}
-
-
-function addProviderNameVariants(names: Set<string>, providerName: string | undefined): void {
-  if (!providerName) {
-    return;
-  }
-  names.add(providerName);
-  const capabilitySeparatorIndex = providerName.indexOf("::");
-  if (capabilitySeparatorIndex > 0) {
-    names.add(providerName.slice(0, capabilitySeparatorIndex));
-  }
 }

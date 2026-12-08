@@ -1,4 +1,5 @@
 import { useDraftClose } from "./unsaved-changes";
+import { CompatAccountsPanel } from "./compat-accounts-panel";
 import {
   AddProviderDraft, AnimatedDisclosure, AnimatedIconSwap, AnimatedListItem, AnimatedPopover, AnimatePresence, AppConfig, Badge,
   Box, Braces, Button, Card, CardContent, CardHeader, CardTitle,
@@ -19,6 +20,7 @@ import {
   translateProbeProtocolMessage, Trash2, uniqueProviderName, uniqueProviderProtocols, useAppErrorText, useAppText, useEffect, useLayoutEffect, useMemo,
   useRef, useState, X, isGatewayProviderEnabled, isPlainRecord
 } from "../shared/index";
+import { DestructiveConfirmNotice, InlineErrorNotice } from "./inline-error-notice";
 import { PopoverPortal } from "@/components/ui/popover";
 import { Tooltip, TooltipPortal } from "@/components/ui/tooltip";
 import { providerUrlWithDefaultScheme } from "@ccr/core/providers/url";
@@ -317,6 +319,7 @@ export function ProvidersView({ accountSnapshots, addProvider, editProvider, not
               </div>
             </>
           ) : null}
+          <CompatAccountsPanel />
         </CardContent>
       </Card>
     </motion.div>
@@ -724,21 +727,15 @@ export function DeleteProviderDialog({
         </DialogHeader>
 
         <DialogBody>
-          <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5">
-            <div className="flex items-start gap-2 text-[12px] font-medium text-destructive">
-              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{t("Delete this provider from the configuration?")}</span>
+          <DestructiveConfirmNotice title={t("Delete this provider from the configuration?")}>
+            <div className="truncate">
+              <span className="font-medium text-foreground">{t("Name")}:</span> {name}
             </div>
-            <div className="mt-2 space-y-1 text-[11px] text-muted-foreground">
-              <div className="truncate">
-                <span className="font-medium text-foreground">{t("Name")}:</span> {name}
-              </div>
-              <div className="truncate" title={baseUrl}>
-                <span className="font-medium text-foreground">{t("Base URL")}:</span> {baseUrl || t("Not set")}
-              </div>
-              <div>{t("This action is applied immediately to the draft config and will auto-save with other changes.")}</div>
+            <div className="truncate" title={baseUrl}>
+              <span className="font-medium text-foreground">{t("Base URL")}:</span> {baseUrl || t("Not set")}
             </div>
-          </div>
+            <div>{t("This action is applied immediately to the draft config and will auto-save with other changes.")}</div>
+          </DestructiveConfirmNotice>
         </DialogBody>
 
         <DialogFooter>
@@ -879,20 +876,10 @@ export function ProviderDeepLinkDialog({
               <ProviderDeepLinkDetail label={t("Manifest URL")} value={manifest.url} mono />
             </div>
           ) : (
-            <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5">
-              <div className="flex items-start gap-2 text-[12px] font-medium text-destructive">
-                <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>{request.error || t("Invalid")}</span>
-              </div>
-            </div>
+            <InlineErrorNotice message={request.error || t("Invalid")} />
           )}
 
-          {error ? (
-            <div className="mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
-              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{t(error)}</span>
-            </div>
-          ) : null}
+          <InlineErrorNotice className="mt-3" message={t(error)} />
         </DialogBody>
 
         <DialogFooter>
@@ -1532,10 +1519,13 @@ function LocalAgentProviderImportPanel({
       ) : null}
 
       {error ? (
-        <div className="mt-2 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
-          <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <div><p>{t("Local provider import failed. Scan again or configure an API key manually.")}</p><details className="mt-2"><summary className="cursor-pointer">{t("Technical details")}</summary><p className="mt-1 break-all">{error}</p></details></div>
-        </div>
+        <InlineErrorNotice className="mt-2">
+          <p>{t("Local provider import failed. Scan again or configure an API key manually.")}</p>
+          <details className="mt-2">
+            <summary className="cursor-pointer">{t("Technical details")}</summary>
+            <p className="mt-1 break-all">{error}</p>
+          </details>
+        </InlineErrorNotice>
       ) : null}
     </div>
   );
@@ -1543,6 +1533,7 @@ function LocalAgentProviderImportPanel({
 
 const localAgentProviderApiKey = "ccr-local-agent-login";
 const localAgentProviderPluginSuffixes: Record<Exclude<LocalAgentProviderCandidate["kind"], "opencode">, string[]> = {
+  antigravity: ["-antigravity-oauth", "-antigravity-oauth-internal"],
   "claude-code": ["-claude-code-oauth", "-claude-code-oauth-internal"],
   codex: ["-codex-oauth", "-codex-oauth-internal"],
   grok: ["-grok-cli-oauth", "-grok-cli-oauth-internal"],
@@ -2602,7 +2593,7 @@ export function AddProviderForm({
         </div>
       </div>
 
-      {error ? <div className="mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive" role="alert"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>{error}</span></div> : null}
+      {error ? <InlineErrorNotice className="mt-3" message={error} /> : null}
     </>
   );
 }
@@ -2801,12 +2792,7 @@ function ProviderCredentialSettings({
         </div>
       )}
 
-      {importError ? (
-        <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
-          <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{t(importError)}</span>
-        </div>
-      ) : null}
+      {importError ? <InlineErrorNotice message={t(importError)} /> : null}
     </div>
   );
 }
@@ -3312,12 +3298,7 @@ function ProviderUsageSettings({
         </div>
       ) : null}
 
-      {testError ? (
-        <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
-          <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{t(testError)}</span>
-        </div>
-      ) : null}
+      {testError ? <InlineErrorNotice message={t(testError)} /> : null}
     </div>
   );
 }

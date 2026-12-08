@@ -1,6 +1,6 @@
 import {
   AnimatedDisclosure, AnimatedListItem, AnimatePresence, AppConfig, Braces, buildExtensionList, Button,
-  Card, CardContent, CardHeader, Check, ChevronDown, CircleAlert, ClaudeDesignRouteRuleType,
+  Card, CardContent, CardHeader, Check, ChevronDown, ClaudeDesignRouteRuleType,
   claudeDesignRouteRuleTypeLabel, claudeDesignRouteRuleTypeOptions, ClaudeDesignRoutingDraft, ClaudeDesignRoutingRuleDraft, createRouteModelOptions, Dialog,
   DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle, ExtensionListItem,
   cn, extensionMatchesQuery, ExtensionSource, Field, GatewayProviderConfig, Input, isClaudeDesignStaticRuleType,
@@ -8,6 +8,7 @@ import {
   Search, SelectControl, Settings, TextAreaControl, Toggle, translateOptions,
   Trash2, useAppText, useMemo, useState, X
 } from "../shared/index";
+import { DestructiveConfirmNotice, InlineErrorNotice } from "./inline-error-notice";
 export function ExtensionsView({
   configureExtension,
   config,
@@ -184,24 +185,18 @@ export function DeleteExtensionDialog({
         </DialogHeader>
 
         <DialogBody>
-          <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5">
-            <div className="flex items-start gap-2 text-[12px] font-medium text-destructive">
-              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{t("Delete this extension from the configuration?")}</span>
+          <DestructiveConfirmNotice title={t("Delete this extension from the configuration?")}>
+            <div className="truncate" title={extension.name}>
+              <span className="font-medium text-foreground">{t("Name")}:</span> {extension.name}
             </div>
-            <div className="mt-2 space-y-1 text-[11px] text-muted-foreground">
-              <div className="truncate" title={extension.name}>
-                <span className="font-medium text-foreground">{t("Name")}:</span> {extension.name}
-              </div>
-              <div className="truncate" title={extension.target}>
-                <span className="font-medium text-foreground">{t("Path")}:</span> {extension.target}
-              </div>
-              <div className="truncate" title={extension.capability}>
-                <span className="font-medium text-foreground">{t("Capability")}:</span> {extension.capability}
-              </div>
-              <div>{t("This action is applied immediately to the draft config and will auto-save with other changes.")}</div>
+            <div className="truncate" title={extension.target}>
+              <span className="font-medium text-foreground">{t("Path")}:</span> {extension.target}
             </div>
-          </div>
+            <div className="truncate" title={extension.capability}>
+              <span className="font-medium text-foreground">{t("Capability")}:</span> {extension.capability}
+            </div>
+            <div>{t("This action is applied immediately to the draft config and will auto-save with other changes.")}</div>
+          </DestructiveConfirmNotice>
         </DialogBody>
 
         <DialogFooter>
@@ -315,7 +310,7 @@ export function PluginSettingsDialog({
             </div>
 
             {error ? (
-              <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">{t(error)}</div>
+              <InlineErrorNotice message={t(error)} />
             ) : null}
           </div>
         </DialogBody>

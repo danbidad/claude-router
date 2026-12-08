@@ -2,6 +2,7 @@ export { OnboardingView } from "./onboarding";
 export { FeedbackStack, LightToast, PersistenceFeedback } from "./feedback";
 export { AppDialogStack } from "./dialog-stack";
 export { MainLayout, OnboardingLayout, UpdateEntryButton } from "./layout";
+export { DestructiveConfirmNotice, InlineErrorNotice } from "./inline-error-notice";
 export { AppSettingsDialog } from "./settings";
 export { shouldCheckForUpdateOnOpen, UpdateDialog } from "./update";
 export { OverviewView, AgentAnalysisView } from "./dashboard";

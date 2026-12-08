@@ -32,6 +32,10 @@ import type {
   ChromeLoginImportJob,
   ChromeLoginImportRequest,
   ClaudeAppGatewayApplyResult,
+  CompatAccountAdminOverview,
+  CompatAccountQuotaProbeRequest,
+  CompatAccountToggleRequest,
+  CompatAccountUpsertRequest,
   GatewayMcpToolInfo,
   GatewayProviderConnectivityCheckReport,
   GatewayProviderConnectivityCheckRequest,
@@ -87,6 +91,7 @@ import type {
   UsageStatsResetResult,
   UsageStatsSnapshot
 } from "@ccr/core/contracts/app";
+import type { CompatQuotaObservation } from "@ccr/core/compat-relay/types";
 import type { ProviderPreset } from "@ccr/core/providers/presets/types";
 
 declare global {
@@ -109,6 +114,10 @@ declare global {
       getAppInfo: () => Promise<AppInfo>;
       getChromeLoginImport?: (id: string) => Promise<ChromeLoginImportJob | undefined>;
       getConfig: () => Promise<AppConfig>;
+      getCompatAccounts: () => Promise<CompatAccountAdminOverview>;
+      upsertCompatAccount: (request: CompatAccountUpsertRequest) => Promise<CompatAccountAdminOverview>;
+      setCompatAccountEnabled: (request: CompatAccountToggleRequest) => Promise<CompatAccountAdminOverview>;
+      probeCompatAccountQuota: (request: CompatAccountQuotaProbeRequest) => Promise<CompatAccountAdminOverview & { quotas: CompatQuotaObservation[] }>;
       getFilePath?: (file: File) => string;
       getGatewayStatus: () => Promise<GatewayStatus>;
       getLocalAgentProviderCandidates: () => Promise<LocalAgentProviderCandidate[]>;

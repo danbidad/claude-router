@@ -1,7 +1,4 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import test from "node:test";
 import { codexDefaultBaseUrl } from "@ccr/core/agents/local-providers/service.ts";
 import { createDefaultAppConfig } from "@ccr/core/config/default-config.ts";
@@ -66,7 +63,7 @@ test("provider plugins use compiled runtime and capability identities", async ()
   assert.equal(unscopedPlugin, unchangedPlugin);
 });
 
-test("Codex OAuth plugins retain the default base URL after runtime identity normalization", async () => {
+test("Codex OAuth markers bind to the relay after runtime identity normalization", async () => {
   const config = createDefaultAppConfig();
   config.providerPlugins = [
     {
@@ -93,20 +90,10 @@ test("Codex OAuth plugins retain the default base URL after runtime identity nor
   );
 
   assert.equal(compiled.providerPlugins[0].providerName, "codex-api");
-  assert.equal(compiled.providers[0].baseurl, codexDefaultBaseUrl);
+  assert.match(compiled.providers[0].baseurl, /\/_ccr\/compat\/codex$/);
 });
 
-test("Codex OAuth plugins prefer live login credentials over imported snapshots", async (t) => {
-  const home = useTemporaryCodexHome(t, "ccr-codex-runtime-live-credentials-");
-  fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
-  fs.writeFileSync(path.join(home, ".codex", "auth.json"), JSON.stringify({
-    tokens: {
-      access_token: "access-live",
-      account_id: "acct-live",
-      refresh_token: "refresh-live"
-    }
-  }));
-
+test("Codex relay providers exclude persisted OAuth credentials from static hooks", async () => {
   const config = createDefaultAppConfig();
   config.providerPlugins = [{
     codexOauth: {
@@ -134,22 +121,11 @@ test("Codex OAuth plugins prefer live login credentials over imported snapshots"
   );
   const codexPlugin = compiled.providerPlugins.find((item) => item.key === "ccr-local-agent-codex-api-codex-oauth");
 
-  assert.equal(codexPlugin.codexOauth.accessToken, "access-live");
-  assert.equal(codexPlugin.codexOauth.refreshToken, "refresh-live");
-  assert.equal(codexPlugin.codexOauth.accountId, "acct-live");
+  assert.equal(codexPlugin.codexOauth, undefined);
+  assert.equal(compiled.providers[0].apikey, "core-auth-token");
 });
 
-test("Codex local providers synthesize OAuth plugins when persisted plugins are missing", async (t) => {
-  const home = useTemporaryCodexHome(t, "ccr-codex-runtime-missing-plugins-");
-  fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
-  fs.writeFileSync(path.join(home, ".codex", "auth.json"), JSON.stringify({
-    tokens: {
-      access_token: "access-live",
-      account_id: "acct-live-runtime",
-      refresh_token: "refresh-live"
-    }
-  }));
-
+test("Codex local providers use the relay when persisted plugins are missing", async () => {
   const config = createDefaultAppConfig();
   config.providerPlugins = [];
   config.Providers = [
@@ -171,22 +147,12 @@ test("Codex local providers synthesize OAuth plugins when persisted plugins are 
   );
   const codexPlugins = compiled.providerPlugins.filter((item) => String(item.key).includes("codex-oauth"));
 
-  assert.equal(compiled.providers[0].baseurl, codexDefaultBaseUrl);
-  assert.equal(codexPlugins.length, 1);
-  assert.equal(codexPlugins[0].providerName, "codex-api");
-  assert.equal(codexPlugins[0].codexOauth.refreshToken, "refresh-live");
+  assert.match(compiled.providers[0].baseurl, /\/_ccr\/compat\/codex$/);
+  assert.equal(codexPlugins.length, 0);
+  assert.equal(compiled.providers[0].apikey, "core-auth-token");
 });
 
-test("Codex local provider fallback respects disabled OAuth plugins", async (t) => {
-  const home = useTemporaryCodexHome(t, "ccr-codex-runtime-disabled-plugin-");
-  fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
-  fs.writeFileSync(path.join(home, ".codex", "auth.json"), JSON.stringify({
-    tokens: {
-      access_token: "access-live",
-      refresh_token: "refresh-live"
-    }
-  }));
-
+test("Codex endpoint detection works with a disabled OAuth plugin", async () => {
   const config = createDefaultAppConfig();
   config.providerPlugins = [{
     codexOauth: {
@@ -245,21 +211,6 @@ test("credential-free fallback headers use the provider runtime identity", () =>
 
   assert.equal(attempt.headers["x-target-provider"], "provider-runtime-test");
 });
-
-function useTemporaryCodexHome(t, prefix) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  const previousHome = process.env.CCR_INTERNAL_HOME_DIR;
-  process.env.CCR_INTERNAL_HOME_DIR = home;
-  t.after(() => {
-    if (previousHome === undefined) {
-      delete process.env.CCR_INTERNAL_HOME_DIR;
-    } else {
-      process.env.CCR_INTERNAL_HOME_DIR = previousHome;
-    }
-  });
-  return home;
-}
-
 
 test("#1941 runtime migration exempts only imported Codex model plugins from connector scopes", async () => {
   const config = createDefaultAppConfig();

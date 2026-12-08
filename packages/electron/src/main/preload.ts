@@ -33,6 +33,10 @@ import type {
   ChromeLoginImportJob,
   ChromeLoginImportRequest,
   ClaudeAppGatewayApplyResult,
+  CompatAccountAdminOverview,
+  CompatAccountQuotaProbeRequest,
+  CompatAccountToggleRequest,
+  CompatAccountUpsertRequest,
   GatewayMcpToolInfo,
   GatewayProviderConnectivityCheckReport,
   GatewayProviderConnectivityCheckRequest,
@@ -88,6 +92,7 @@ import type {
   UsageStatsResetResult,
   UsageStatsSnapshot
 } from "@ccr/core/contracts/app";
+import type { CompatQuotaObservation } from "@ccr/core/compat-relay/types";
 import type { ProviderPreset } from "@ccr/core/providers/presets/types";
 
 function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
@@ -121,6 +126,10 @@ contextBridge.exposeInMainWorld("ccr", {
   getAgentTracePayload: (request: AgentAnalysisTracePayloadRequest) => invoke(IPC_CHANNELS.appGetAgentTracePayload, request) as Promise<AgentAnalysisTracePayloadFullResult>,
   getAppInfo: () => invoke(IPC_CHANNELS.appGetInfo) as Promise<AppInfo>,
   getConfig: () => invoke(IPC_CHANNELS.appGetConfig) as Promise<AppConfig>,
+  getCompatAccounts: () => invoke(IPC_CHANNELS.appGetCompatAccounts) as Promise<CompatAccountAdminOverview>,
+  upsertCompatAccount: (request: CompatAccountUpsertRequest) => invoke(IPC_CHANNELS.appUpsertCompatAccount, request) as Promise<CompatAccountAdminOverview>,
+  setCompatAccountEnabled: (request: CompatAccountToggleRequest) => invoke(IPC_CHANNELS.appSetCompatAccountEnabled, request) as Promise<CompatAccountAdminOverview>,
+  probeCompatAccountQuota: (request: CompatAccountQuotaProbeRequest) => invoke(IPC_CHANNELS.appProbeCompatAccountQuota, request) as Promise<CompatAccountAdminOverview & { quotas: CompatQuotaObservation[] }>,
   getFilePath: (file: File) => webUtils.getPathForFile(file),
   getGatewayStatus: () => invoke(IPC_CHANNELS.appGetGatewayStatus) as Promise<GatewayStatus>,
   getLocalAgentProviderCandidates: () => invoke(IPC_CHANNELS.appGetLocalAgentProviderCandidates) as Promise<LocalAgentProviderCandidate[]>,
