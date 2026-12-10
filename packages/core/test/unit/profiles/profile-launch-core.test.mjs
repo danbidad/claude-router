@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
@@ -6,6 +9,7 @@ import {
   ccrManagedProfileDir,
   defaultProfileOpenSurface,
   findProfileForOpen,
+  profileLaunchSpawnCommand,
   profileOpenCommand,
   profileOpenSurfaces,
   resolveClaudeCodeSettingsFile,
@@ -244,6 +248,45 @@ test("buildProfileLaunchPlan creates CCR-managed launcher paths", () => {
   assert.throws(() => buildProfileLaunchPlan(configDir, claudeDesignProfile, "app"), /Claude Design profiles can only be opened from CCR Desktop/);
 });
 
+test("profileLaunchSpawnCommand passes executable commands and arguments through", () => {
+  const plan = { command: process.execPath, args: ["-p", "text with spaces", ""] };
+  assert.deepEqual(profileLaunchSpawnCommand(plan), plan);
+});
+
+test("profileLaunchSpawnCommand preserves arguments through a Windows batch wrapper", {
+  skip: process.platform !== "win32"
+}, () => {
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "ccr-profile-launch-"));
+  try {
+    const echoScript = path.join(tempDir, "echo.js");
+    const wrapper = path.join(tempDir, "profile wrapper.cmd");
+    writeFileSync(echoScript, "process.stdout.write(JSON.stringify(process.argv.slice(2)));\n");
+    writeFileSync(wrapper, `@echo off\r\n"${process.execPath}" "${echoScript}" %*\r\n`);
+
+    const args = [
+      "-p",
+      "Reply with only the exact text: CCR_CODEX_OK",
+      "",
+      "--flag=a b",
+      path.join(tempDir, "directory with spaces", "file.txt"),
+      "left&right",
+      "left|right"
+    ];
+    const launch = profileLaunchSpawnCommand({ command: wrapper, args });
+    const result = spawnSync(launch.command, launch.args, {
+      encoding: "utf8",
+      timeout: 10_000,
+      windowsVerbatimArguments: launch.windowsVerbatimArguments
+    });
+
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), args);
+  } finally {
+    rmSync(tempDir, { force: true, recursive: true });
+  }
+});
+
 test("profile config paths honor CCR, custom, and global scopes", () => {
   const configDir = path.join(path.sep, "tmp", "ccr-config");
   const customProfile = { ...codexProfile, id: "Custom Profile", scope: "custom" };
@@ -289,9 +332,9 @@ test("profileOpenCommand quotes profile references for shell usage", () => {
 });
 
 test("buildProfileLaunchPlan leaves CLAUDE_CONFIG_DIR unset for a profile on the default ~/.claude", () => {
-  const previousHome = process.env.HOME;
-  const home = path.join(path.sep, "tmp", "ccr-launch-core-home");
-  process.env.HOME = home;
+  const previousHome = process.env.CCR_INTERNAL_HOME_DIR;
+  const home = path.join(os.tmpdir(), "ccr-launch-core-home");
+  process.env.CCR_INTERNAL_HOME_DIR = home;
   try {
     const configDir = path.join(path.sep, "tmp", "ccr-config");
     const globalProfile = { ...claudeProfile, id: "claude-global", scope: "global", settingsFile: undefined };
@@ -304,9 +347,9 @@ test("buildProfileLaunchPlan leaves CLAUDE_CONFIG_DIR unset for a profile on the
     assert.equal(customPlan.env.CLAUDE_CONFIG_DIR, path.dirname(customSettings));
   } finally {
     if (previousHome === undefined) {
-      delete process.env.HOME;
+      delete process.env.CCR_INTERNAL_HOME_DIR;
     } else {
-      process.env.HOME = previousHome;
+      process.env.CCR_INTERNAL_HOME_DIR = previousHome;
     }
   }
 });

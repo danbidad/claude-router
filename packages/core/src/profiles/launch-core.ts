@@ -244,12 +244,9 @@ export function profileLaunchSpawnCommand(plan: Pick<ProfileLaunchPlan, "args" |
       command: plan.command
     };
   }
-  let cmdLine = `"${plan.command}"`;
-  if (plan.args && plan.args.length > 0) {
-    cmdLine += " " + plan.args.join(" ");
-  }
+  const cmdLine = [`"${plan.command}"`, ...(plan.args ?? []).map(quoteWindowsCmdArg)].join(" ");
   return {
-    args: ["/d", "/v:off", "/c", cmdLine],
+    args: ["/d", "/v:off", "/c", `"${cmdLine}"`],
     command: process.env.ComSpec || process.env.COMSPEC || "cmd.exe",
     windowsVerbatimArguments: true
   };
@@ -442,6 +439,17 @@ function windowsCommandQuote(value: string): string {
   return /^[A-Za-z0-9_.:/\\-]+$/.test(normalized)
     ? normalized
     : `"${normalized.replace(/"/g, '\\"')}"`;
+}
+
+function quoteWindowsCmdArg(value: string): string {
+  if (value === "") {
+    return '""';
+  }
+  if (/^[A-Za-z0-9_.:/\\=-]+$/.test(value)) {
+    return value;
+  }
+  const escaped = value.replace(/\r?\n/g, " ").replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1');
+  return `"${escaped}"`;
 }
 
 function isWindowsCommandScript(command: string): boolean {

@@ -86,7 +86,7 @@ test('Codex creates developer instructions once and preserves tool and user inpu
   const user = {role: 'user', content: 'hello'};
   const result = createCodexUpstreamRequest(new Headers(), {
     model: 'gpt-test', input: [tools, user], instructions: 'Caller instructions', max_output_tokens: 10, stop: ['end'],
-    prompt_cache_key: 'cache',
+    prompt_cache_key: 'cache', metadata: {user_id: 'anthropic-client-user'},
   }, credentials);
   const input = result.body.input as {role?: string; content?: unknown}[];
   assert.equal(input[0], tools);
@@ -97,6 +97,7 @@ test('Codex creates developer instructions once and preserves tool and user inpu
   assert.equal('instructions' in result.body, false);
   assert.equal('max_output_tokens' in result.body, false);
   assert.equal('stop' in result.body, false);
+  assert.equal('metadata' in result.body, false);
   assert.equal(result.body.prompt_cache_key, 'cache');
   const repeated = createCodexUpstreamRequest(new Headers(), {input}, credentials);
   assert.deepEqual(repeated.body.input, input);

@@ -31,6 +31,7 @@ import { reserveApiKeyLimits } from "@ccr/core/gateway/auth/api-key-authorizer";
 import { recordProviderCredentialOutcome } from "@ccr/core/providers/credential-pool";
 import { codexApplyPatchBridgeResponseStream, prepareCodexApplyPatchBridgeRequest } from "@ccr/core/gateway/features/codex-patch-bridge";
 import { codexMultiAgentBridgeResponseStream, prepareCodexMultiAgentBridgeRequest } from "@ccr/core/gateway/features/codex-multi-agent-bridge";
+import { reorderAnthropicReasoningSseStream, shouldReorderAnthropicReasoningSseStream } from "@ccr/core/gateway/features/anthropic-reasoning-response";
 import { rewriteAnthropicMessageStartModelStream, shouldRewriteAnthropicMessageStartModel } from "@ccr/core/gateway/features/anthropic-response-model";
 import { prepareCursorOpenAICompatChatBody } from "@ccr/core/gateway/features/cursor-compat";
 import { filteredResponseHeaders, formatError, formatUpstreamErrorForLog, forwardHeaders, inferGatewayClient, readRequestBody, sendJson, shouldCaptureGatewayUsage, shouldSendBody, stripLocalGatewayAuthHeaders } from "@ccr/core/gateway/http/io";
@@ -914,7 +915,13 @@ export class GatewayRequestPipeline {
         model: clientVisibleResponseModel,
         protocol: responseProtocol
       });
-      if (codexApplyPatchBridgeActive || codexMultiAgentBridgeActive || appendContextArchiveFooter || transformCodexCompactResponse || rewriteAnthropicResponseModel) {
+      const reorderAnthropicResponseReasoning = !(transformCodexCompactResponse && codexCompactCompatResponseMode) &&
+        shouldReorderAnthropicReasoningSseStream({
+          contentType: responseHeaders.get("content-type") ?? undefined,
+          providerProtocol: resolveResponseProviderProtocol(responseHeaders, this.config),
+          responseProtocol
+        });
+      if (codexApplyPatchBridgeActive || codexMultiAgentBridgeActive || appendContextArchiveFooter || transformCodexCompactResponse || rewriteAnthropicResponseModel || reorderAnthropicResponseReasoning) {
         responseHeaders.delete("content-length");
       }
       recordProviderCredentialOutcome(this.config, method, upstreamResult.attempt, upstreamResponse.status, responseHeaders);
@@ -1044,9 +1051,12 @@ export class GatewayRequestPipeline {
               codexCompactCompatResponseMode
             )
           : hostedWebSearchResponseBody;
-      const clientResponseBody = rewriteAnthropicResponseModel && clientVisibleResponseModel
-        ? rewriteAnthropicMessageStartModelStream(responseBody, clientVisibleResponseModel)
+      const reorderedResponseBody = reorderAnthropicResponseReasoning
+        ? reorderAnthropicReasoningSseStream(responseBody)
         : responseBody;
+      const clientResponseBody = rewriteAnthropicResponseModel && clientVisibleResponseModel
+        ? rewriteAnthropicMessageStartModelStream(reorderedResponseBody, clientVisibleResponseModel)
+        : reorderedResponseBody;
       const sampler = createBodySampler();
       const sseErrorDetector = createSseErrorDetector(responseHeaders.get("content-type") ?? undefined);
       // The Codex compact transform rewrites an SSE upstream into a JSON body,
@@ -1074,6 +1084,7 @@ export class GatewayRequestPipeline {
         multiAgentResponseBody,
         hostedWebSearchResponseBody,
         responseBody,
+        reorderedResponseBody,
         clientResponseBody,
         meteredClientResponseBody
       ]);

@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import path from "node:path";
+import { installAnthropicReasoningSseHttpHook } from "@ccr/core/gateway/core-runtime/anthropic-sse-http-hook";
 
 type GatewayStartMessage = {
   config: Record<string, unknown>;
@@ -32,6 +33,7 @@ process.on("message", (message: unknown) => {
     started = true;
     installVirtualConfigFile(start.config);
     process.env.GATEWAY_CONFIG_PATH = virtualConfigPath;
+    installAnthropicReasoningSseHttpHook(requireFromHere("node:http"));
     requireFromHere(start.gatewayEntry);
     process.send?.({ protocolVersion: 1, type: "gateway:config-accepted" });
   } catch (error) {

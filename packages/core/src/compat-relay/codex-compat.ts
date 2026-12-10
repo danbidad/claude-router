@@ -217,6 +217,9 @@ export function createCodexUpstreamRequest(
     delete upstreamBody.stop
     delete upstreamBody.prompt_cache_key
     delete upstreamBody.instructions
+    // The Codex backend rejects Responses API metadata sent by Anthropic-compatible
+    // clients (Claude Code sends metadata.user_id on every request).
+    delete upstreamBody.metadata
 
     return {
         sessionId: metadata.sessionId,
